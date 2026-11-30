@@ -6,6 +6,8 @@ export interface AuthRequest extends Request {
   user?: DecodedIdToken;
 }
 
+export type VerifyIdTokenFn = (token: string) => Promise<DecodedIdToken>;
+
 function getConfiguredAdminUid(): string {
   return process.env.ADMIN_UID?.trim() || '';
 }
@@ -74,62 +76,76 @@ export function isAdminUser(user?: DecodedIdToken | null): boolean {
   return false;
 }
 
-// Optional auth parser for public routes (e.g., GET /api/resources) that behave differently for the admin.
-export async function attachOptionalAuth(
-  req: AuthRequest,
-  _res: Response,
-  next: NextFunction
+/**
+ * Builds Express auth middleware bound to a Firebase ID token verifier
+ * (defaulting to Firebase Admin SDK, injectable for offline HTTP tests).
+ */
+export function createAuthMiddleware(
+  verifyIdToken: VerifyIdTokenFn = (token) => adminAuth.verifyIdToken(token)
 ) {
-  const authHeader = req.headers.authorization;
-  if (authHeader?.startsWith('Bearer ')) {
-    const token = authHeader.slice('Bearer '.length).trim();
-    if (token) {
-      try {
-        req.user = await adminAuth.verifyIdToken(token);
-      } catch {
-        // Ignore invalid/expired tokens on public reads; treat caller as an anonymous visitor.
+  // Optional auth parser for public routes (e.g., GET /api/resources) that behave differently for the admin.
+  async function attachOptionalAuth(
+    req: AuthRequest,
+    _res: Response,
+    next: NextFunction
+  ) {
+    const authHeader = req.headers.authorization;
+    if (authHeader?.startsWith('Bearer ')) {
+      const token = authHeader.slice('Bearer '.length).trim();
+      if (token) {
+        try {
+          req.user = await verifyIdToken(token);
+        } catch {
+          // Ignore invalid/expired tokens on public reads; treat caller as an anonymous visitor.
+        }
       }
     }
-  }
-  next();
-}
-
-// Strict fail-closed admin guard: verifies a valid Firebase ID token and explicit server admin configuration.
-export async function requireAdmin(
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res
-      .status(401)
-      .json({ error: 'Unauthorized: Missing authentication token.' });
-  }
-
-  const token = authHeader.slice('Bearer '.length).trim();
-  try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
-
-    if (!isAdminConfigured()) {
-      return res.status(403).json({
-        error:
-          'Admin access is disabled until ADMIN_UID or ADMIN_EMAIL is configured on the server.',
-      });
-    }
-
-    if (!isAdminUser(decodedToken)) {
-      return res.status(403).json({
-        error: 'Forbidden: Account is not authorized for admin access.',
-      });
-    }
-
-    req.user = decodedToken;
     next();
-  } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    return res
-      .status(401)
-      .json({ error: 'Unauthorized: Invalid authentication token.' });
   }
+
+  // Strict fail-closed admin guard: verifies a valid Firebase ID token and explicit server admin configuration.
+  async function requireAdmin(
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+  ) {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res
+        .status(401)
+        .json({ error: 'Unauthorized: Missing authentication token.' });
+    }
+
+    const token = authHeader.slice('Bearer '.length).trim();
+    try {
+      const decodedToken = await verifyIdToken(token);
+
+      if (!isAdminConfigured()) {
+        return res.status(403).json({
+          error:
+            'Admin access is disabled until ADMIN_UID or ADMIN_EMAIL is configured on the server.',
+        });
+      }
+
+      if (!isAdminUser(decodedToken)) {
+        return res.status(403).json({
+          error: 'Forbidden: Account is not authorized for admin access.',
+        });
+      }
+
+      req.user = decodedToken;
+      next();
+    } catch (error) {
+      console.error('Error verifying Firebase ID token:', error);
+      return res
+        .status(401)
+        .json({ error: 'Unauthorized: Invalid authentication token.' });
+    }
+  }
+
+  return { attachOptionalAuth, requireAdmin };
 }
+
+const defaultAuthMiddleware = createAuthMiddleware();
+export const attachOptionalAuth = defaultAuthMiddleware.attachOptionalAuth;
+export const requireAdmin = defaultAuthMiddleware.requireAdmin;

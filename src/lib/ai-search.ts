@@ -69,7 +69,10 @@ export async function searchResourcesWithAI(
 
   const ai = getGeminiClient();
 
-  const compactCatalog = catalog.map((item) => ({
+  const boundedCatalog = catalog.slice(0, 80);
+  const excerptLimit = boundedCatalog.length > 40 ? 240 : 360;
+
+  const compactCatalog = boundedCatalog.map((item) => ({
     id: item.id,
     type: item.itemType,
     title: item.title,
@@ -80,10 +83,10 @@ export async function searchResourcesWithAI(
     hasRepo: Boolean(item.repoUrl),
     repoUrl: item.repoUrl ?? null,
     metaSummary: summarizeMeta(item.meta),
-    contentExcerpt: item.content ? item.content.slice(0, 360) : null,
+    contentExcerpt: item.content ? item.content.slice(0, excerptLimit) : null,
   }));
 
-  const validIdSet = new Set(catalog.map((item) => item.id));
+  const validIdSet = new Set(boundedCatalog.map((item) => item.id));
 
   const prompt = [
     '<user_query>',

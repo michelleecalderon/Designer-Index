@@ -37,6 +37,23 @@ export const resources = pgTable('resources', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// Shared multi-instance rate limiter for public AI semantic search.
+export const searchRateLimits = pgTable('search_rate_limits', {
+  ipKey: text('ip_key').primaryKey(),
+  windowStart: timestamp('window_start').notNull(),
+  hitCount: integer('hit_count').notNull().default(1),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Shared multi-instance TTL cache for public AI semantic search responses.
+export const aiSearchCache = pgTable('ai_search_cache', {
+  queryKey: text('query_key').primaryKey(),
+  matchedIds: integer('matched_ids').array().notNull().default([]),
+  summary: text('summary').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   resources: many(resources),
 }));

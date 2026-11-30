@@ -1,4 +1,5 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql, type SQL } from 'drizzle-orm';
+import type { SearchableResource } from '../lib/ai-search.ts';
 import type { ResourceMeta } from '../shared/constants.ts';
 import { db } from './index.ts';
 import { resources } from './schema.ts';
@@ -42,6 +43,128 @@ export async function getAllResourcesForAdmin() {
   } catch (error) {
     console.error('Database query failed (getAllResourcesForAdmin):', error);
     throw new Error('Failed to load resources.', { cause: error });
+  }
+}
+
+const SEARCH_STOPWORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'are',
+  'for',
+  'from',
+  'how',
+  'i',
+  'in',
+  'is',
+  'it',
+  'me',
+  'my',
+  'of',
+  'on',
+  'or',
+  'some',
+  'that',
+  'the',
+  'to',
+  'tools',
+  'tool',
+  'with',
+]);
+
+function tokenizeSearchQuery(query: string): string[] {
+  const rawTokens = query
+    .toLowerCase()
+    .split(/[^a-z0-9#+-]+/)
+    .map((t) => t.replace(/^#+/, '').trim())
+    .filter((t) => t.length >= 2 && !SEARCH_STOPWORDS.has(t));
+
+  const unique = Array.from(new Set(rawTokens)).slice(0, 6);
+  if (unique.length === 0 && query.trim()) {
+    return [query.trim().toLowerCase().slice(0, 40)];
+  }
+  return unique;
+}
+
+/**
+ * Bounds the catalog passed to Gemini:
+ * - When the visible catalog has <= maxCandidates (80) items, returns all of them.
+ * - When larger, runs a parameterized SQL relevance scoring query to select the
+ *   top 80 candidates across title, tags, category, description, repo URL, meta, and content.
+ */
+export async function getAISearchCandidates(
+  query: string,
+  includePrivate: boolean,
+  maxCandidates = 80
+): Promise<SearchableResource[]> {
+  try {
+    const baseFilter = includePrivate ? undefined : eq(resources.isPublic, true);
+
+    const countRows = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(resources)
+      .where(baseFilter);
+
+    const total = countRows[0]?.total ?? 0;
+    if (total === 0) return [];
+
+    const selectShape = {
+      id: resources.id,
+      itemType: resources.itemType,
+      title: resources.title,
+      description: resources.description,
+      category: resources.category,
+      pricing: resources.pricing,
+      tags: resources.tags,
+      repoUrl: resources.repoUrl,
+      content: sql<string | null>`left(${resources.content}, 360)`,
+      meta: resources.meta,
+    };
+
+    if (total <= maxCandidates) {
+      return await db
+        .select(selectShape)
+        .from(resources)
+        .where(baseFilter)
+        .orderBy(desc(resources.createdAt), desc(resources.id));
+    }
+
+    const tokens = tokenizeSearchQuery(query);
+    if (tokens.length === 0) {
+      return await db
+        .select(selectShape)
+        .from(resources)
+        .where(baseFilter)
+        .orderBy(desc(resources.createdAt), desc(resources.id))
+        .limit(maxCandidates);
+    }
+
+    const scoreParts: SQL[] = tokens.map((token) => {
+      const pattern = `%${token}%`;
+      return sql`(
+        CASE WHEN ${resources.title} ILIKE ${pattern} THEN 5 ELSE 0 END +
+        CASE WHEN array_to_string(${resources.tags}, ' ') ILIKE ${pattern} THEN 4 ELSE 0 END +
+        CASE WHEN ${resources.category} ILIKE ${pattern} THEN 3 ELSE 0 END +
+        CASE WHEN ${resources.description} ILIKE ${pattern} THEN 2 ELSE 0 END +
+        CASE WHEN (
+          coalesce(${resources.repoUrl}, '') || ' ' ||
+          coalesce(${resources.meta}::text, '') || ' ' ||
+          coalesce(left(${resources.content}, 600), '')
+        ) ILIKE ${pattern} THEN 1 ELSE 0 END
+      )`;
+    });
+
+    const totalScore = sql.join(scoreParts, sql` + `);
+
+    return await db
+      .select(selectShape)
+      .from(resources)
+      .where(baseFilter)
+      .orderBy(desc(totalScore), desc(resources.createdAt), desc(resources.id))
+      .limit(maxCandidates);
+  } catch (error) {
+    console.error('Database query failed (getAISearchCandidates):', error);
+    throw new Error('Failed to load searchable resources.', { cause: error });
   }
 }
 
