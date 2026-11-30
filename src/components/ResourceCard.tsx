@@ -2,18 +2,12 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import {
   ArrowUpRight,
   Check,
-  Code2,
   Copy,
-  FileText,
   Github,
   Globe,
   Lock,
-  Maximize2,
-  Palette,
   Pencil,
-  Terminal,
   Trash2,
-  Type as TypeIcon,
 } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
@@ -27,6 +21,7 @@ import {
 
 interface ResourceCardProps {
   item: ResourceItem;
+  index?: number;
   isAdmin?: boolean;
   isCategoryHighlighted?: boolean;
   selectedTag?: string | null;
@@ -37,16 +32,13 @@ interface ResourceCardProps {
 }
 
 /**
- * Uniform-height directory card supporting:
- * - Standard links (with optional top-right GitHub repo button for dual-link skills)
- * - Standalone GitHub repositories ('repo')
- * - Live Google Font pairing specimens ('font_pairing' meta)
- * - Click-to-copy color palette swatches ('palette' meta)
- * - Copyable reusable UI components ('component' meta)
- * - Prompts and expandable Notes (opening the full overlay reader)
+ * Editorial archive entry card with natural height per resource type, text clamping,
+ * pure mono archive index labels (no decorative line-by-line icons), unboxed actions,
+ * and clean wrapping metadata so tags never clip mid-word.
  */
 export function ResourceCard({
   item,
+  index = 0,
   isAdmin = false,
   isCategoryHighlighted = false,
   selectedTag = null,
@@ -70,10 +62,11 @@ export function ResourceCard({
   const categoryAccent = isCategoryHighlighted
     ? getCategoryAccent(item.category)
     : null;
+  const archiveIndex = String(index + 1).padStart(2, '0');
 
   const surfaceClasses = categoryAccent
     ? categoryAccent.cardSurface
-    : 'bg-card border-hairline hover:border-ink-secondary';
+    : 'bg-card border-hairline hover:border-hairline-strong';
 
   const fontMeta = item.meta?.kind === 'font_pairing' ? item.meta : null;
   const paletteMeta = item.meta?.kind === 'palette' ? item.meta : null;
@@ -129,7 +122,7 @@ export function ResourceCard({
     }
   };
 
-  const renderRepoIconButton = () =>
+  const renderRepoTextLink = () =>
     safeRepoHref ? (
       <a
         href={safeRepoHref}
@@ -138,16 +131,32 @@ export function ResourceCard({
         onClick={(e) => e.stopPropagation()}
         aria-label={`Open GitHub repository for ${item.title}`}
         title={repoLabel ? `GitHub: ${repoLabel}` : 'Open GitHub repository'}
-        className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-hairline bg-raised hover:bg-ink hover:text-card hover:border-ink text-ink transition-colors duration-150 shrink-0"
+        className="motion-press inline-flex items-center gap-1 text-xs font-mono text-ink-muted hover:text-ink transition-colors whitespace-nowrap shrink-0"
       >
-        <Github className="w-4 h-4" aria-hidden="true" />
+        <Github className="w-3.5 h-3.5" aria-hidden="true" />
+        <span className="sr-only sm:not-sr-only">Repo</span>
       </a>
     ) : null;
 
-  // Unboxed metadata footer shared across all uniform card types
+  const renderInspectTrigger = (label = 'Inspect') => (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onInspect?.(item);
+      }}
+      aria-label={`${label} ${item.title}`}
+      className="motion-press inline-flex items-center gap-0.5 text-xs font-medium text-ink-secondary hover:text-ink hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      <span>{label}</span>
+      <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
+    </button>
+  );
+
+  // Unboxed wrapping metadata footer shared across all archive cards
   const renderMetadata = () => (
-    <div className="mt-auto pt-3 border-t border-hairline flex items-center justify-between gap-2 text-xs text-ink-muted">
-      <div className="flex items-center gap-x-2 min-w-0 truncate">
+    <div className="pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs text-ink-muted">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
         {!item.isPublic && (
           <>
             <span className="inline-flex items-center gap-1 font-medium text-ink shrink-0">
@@ -182,7 +191,7 @@ export function ResourceCard({
         {item.tags.length > 0 && (
           <>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-x-1.5 min-w-0 truncate">
+            <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               {item.tags.map((tag) => {
                 const isSelected = selectedTag === tag;
                 return onTagClick ? (
@@ -193,7 +202,7 @@ export function ResourceCard({
                       e.stopPropagation();
                       onTagClick(tag);
                     }}
-                    className={`hover:text-ink transition-colors cursor-pointer shrink-0 rounded-sm ${
+                    className={`hover:text-ink transition-colors cursor-pointer shrink-0 rounded-[2px] ${
                       isSelected
                         ? 'text-ink font-medium underline underline-offset-4'
                         : 'text-ink-muted'
@@ -271,54 +280,45 @@ export function ResourceCard({
     </div>
   );
 
-  // 1. Live Font Pairing Card
+  // 1. Live Font Pairing Card (ruled specimen sheet)
   if (fontMeta) {
     return (
       <article
         onClick={() => onInspect?.(item)}
-        className={`group h-full md:h-[236px] border rounded-xl p-5 transition-all duration-150 flex flex-col justify-between cursor-pointer ${surfaceClasses}`}
+        className={`motion-card group border rounded-[4px] p-5 flex flex-col justify-between gap-4 cursor-pointer ${surfaceClasses}`}
       >
-        <div className="min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs text-ink-muted mb-0.5 truncate">
-                <TypeIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Font pairing</span>
-                {fontMeta.aesthetic && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">{fontMeta.aesthetic}</span>
-                  </>
-                )}
-              </div>
-              <h3 className="font-display text-[15px] font-semibold text-ink truncate group-hover:underline underline-offset-4 decoration-ink-muted">
-                {item.title}
-              </h3>
+        <div className="min-w-0 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted min-w-0 truncate">
+              <span className="tabular-nums shrink-0">{archiveIndex}</span>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">Type</span>
+              {fontMeta.aesthetic && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="normal-case tracking-normal truncate">
+                    {fontMeta.aesthetic}
+                  </span>
+                </>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {renderRepoIconButton()}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onInspect?.(item);
-                }}
-                aria-label={`Preview font pairing: ${item.title}`}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-card hover:border-ink-secondary text-ink-secondary hover:text-ink transition-colors duration-150 whitespace-nowrap cursor-pointer"
-              >
-                <Maximize2 className="w-3 h-3" aria-hidden="true" />
-                <span>View</span>
-              </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {renderRepoTextLink()}
+              {renderInspectTrigger('Specimen')}
             </div>
           </div>
 
-          <div className="mt-2.5 px-3 py-2.5 rounded-lg bg-raised border border-hairline">
+          <h3 className="font-display text-[17px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink-muted">
+            {item.title}
+          </h3>
+
+          <div className="py-2.5 border-y border-hairline">
             <p
               style={{
                 fontFamily: `"${fontMeta.headingFont}", var(--font-display)`,
               }}
-              className="text-[16px] font-semibold text-ink truncate leading-snug"
+              className="text-[20px] font-semibold text-ink truncate leading-snug"
             >
               Aa · {fontMeta.headingFont}
             </p>
@@ -326,14 +326,14 @@ export function ResourceCard({
               style={{
                 fontFamily: `"${fontMeta.bodyFont}", var(--font-sans)`,
               }}
-              className="mt-0.5 text-xs text-ink-secondary truncate"
+              className="mt-1 text-xs text-ink-secondary line-clamp-2 leading-relaxed"
             >
               {fontMeta.sampleText ||
-                `Paired with ${fontMeta.bodyFont} for clean, balanced prose.`}
+                `Paired with ${fontMeta.bodyFont} for clean, balanced editorial prose.`}
             </p>
           </div>
 
-          <p className="mt-2 text-xs text-ink-secondary truncate">
+          <p className="text-[13px] text-ink-secondary leading-relaxed line-clamp-2">
             {item.description}
           </p>
         </div>
@@ -343,47 +343,36 @@ export function ResourceCard({
     );
   }
 
-  // 2. Color Palette Card (click-to-copy hex swatches directly on the card)
+  // 2. Color Palette Card (unboxed architectural swatch strip)
   if (paletteMeta) {
     return (
       <article
         onClick={() => onInspect?.(item)}
-        className={`group h-full md:h-[236px] border rounded-xl p-5 transition-all duration-150 flex flex-col justify-between cursor-pointer ${surfaceClasses}`}
+        className={`motion-card group border rounded-[4px] p-5 flex flex-col justify-between gap-4 cursor-pointer ${surfaceClasses}`}
       >
-        <div className="min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs text-ink-muted mb-0.5">
-                <Palette className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Color palette</span>
-              </div>
-              <h3 className="font-display text-[15px] font-semibold text-ink truncate group-hover:underline underline-offset-4 decoration-ink-muted">
-                {item.title}
-              </h3>
+        <div className="min-w-0 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+              <span className="tabular-nums">{archiveIndex}</span>
+              <span aria-hidden="true">·</span>
+              <span>Palette</span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {renderRepoIconButton()}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onInspect?.(item);
-                }}
-                aria-label={`Inspect palette: ${item.title}`}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-card hover:border-ink-secondary text-ink-secondary hover:text-ink transition-colors duration-150 whitespace-nowrap cursor-pointer"
-              >
-                <Maximize2 className="w-3 h-3" aria-hidden="true" />
-                <span>View</span>
-              </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {renderRepoTextLink()}
+              {renderInspectTrigger('Inspect')}
             </div>
           </div>
 
-          <p className="mt-2 text-sm text-ink-secondary leading-relaxed line-clamp-2">
+          <h3 className="font-display text-[17px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink-muted">
+            {item.title}
+          </h3>
+
+          <p className="text-[13px] text-ink-secondary leading-relaxed line-clamp-2">
             {item.description}
           </p>
 
-          <div className="mt-3 flex items-center justify-between gap-2">
+          <div className="pt-2.5 border-t border-hairline flex items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
               {paletteMeta.colors.map((hex) => (
                 <button
@@ -393,17 +382,17 @@ export function ResourceCard({
                   aria-label={`Copy color ${hex}`}
                   title={`Click to copy ${hex}`}
                   style={{ backgroundColor: hex }}
-                  className="w-7 h-7 rounded-full border border-hairline transition-transform duration-150 hover:scale-110 shrink-0 cursor-pointer"
+                  className="w-7 h-7 rounded-full border border-ink/15 transition-transform duration-150 hover:scale-110 shrink-0 cursor-pointer"
                 />
               ))}
             </div>
             <span
               aria-live="polite"
-              className="text-[11px] font-mono text-ink-muted whitespace-nowrap shrink-0"
+              className="text-[11px] font-mono text-ink-muted whitespace-nowrap shrink-0 tabular-nums"
             >
               {copiedHex
                 ? `Copied ${copiedHex}`
-                : `${paletteMeta.colors.length} colors`}
+                : `${paletteMeta.colors.length} swatches`}
             </span>
           </div>
         </div>
@@ -418,69 +407,60 @@ export function ResourceCard({
     return (
       <article
         onClick={() => onInspect?.(item)}
-        className={`group h-full md:h-[236px] border rounded-xl p-5 transition-all duration-150 flex flex-col justify-between cursor-pointer ${surfaceClasses}`}
+        className={`motion-card group border rounded-[4px] p-5 flex flex-col justify-between gap-4 cursor-pointer ${surfaceClasses}`}
       >
-        <div className="min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs text-ink-muted mb-0.5 truncate">
-                <Code2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Component</span>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">{componentMeta.framework}</span>
-              </div>
-              <h3 className="font-display text-[15px] font-semibold text-ink truncate group-hover:underline underline-offset-4 decoration-ink-muted">
-                {item.title}
-              </h3>
+        <div className="min-w-0 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted min-w-0 truncate">
+              <span className="tabular-nums shrink-0">{archiveIndex}</span>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">Component</span>
+              <span aria-hidden="true">·</span>
+              <span className="normal-case tracking-normal truncate">
+                {componentMeta.framework}
+              </span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {renderRepoIconButton()}
+            <div className="flex items-center gap-3 shrink-0">
+              {renderRepoTextLink()}
               {item.content && (
                 <button
                   type="button"
                   onClick={handleCopyContent}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-raised hover:bg-ink hover:text-card hover:border-ink text-ink transition-colors duration-150 whitespace-nowrap cursor-pointer"
+                  className="motion-press inline-flex items-center gap-1 text-xs font-medium text-ink hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
                   aria-live="polite"
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Copied!</span>
+                      <Check className="w-3 h-3" aria-hidden="true" />
+                      <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Copy className="w-3 h-3" aria-hidden="true" />
                       <span>Copy</span>
                     </>
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onInspect?.(item);
-                }}
-                aria-label={`Inspect component: ${item.title}`}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-card hover:border-ink-secondary text-ink-secondary hover:text-ink transition-colors duration-150 whitespace-nowrap cursor-pointer"
-              >
-                <Maximize2 className="w-3 h-3" aria-hidden="true" />
-                <span>View</span>
-              </button>
+              {renderInspectTrigger('View')}
             </div>
           </div>
 
-          <p className="mt-2 text-sm text-ink-secondary leading-relaxed line-clamp-2">
+          <h3 className="font-display text-[17px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink-muted">
+            {item.title}
+          </h3>
+
+          <p className="text-[13px] text-ink-secondary leading-relaxed line-clamp-2">
             {item.description}
           </p>
 
           {item.content ? (
-            <div className="mt-2.5 px-3 py-2 rounded-lg bg-raised border border-hairline font-mono text-[12px] leading-snug text-ink-secondary line-clamp-2">
+            <div className="pt-2.5 border-t border-hairline bg-raised/40 px-3 py-2 font-mono text-[12px] leading-snug text-ink-secondary line-clamp-3">
               {item.content}
             </div>
           ) : safeHref ? (
-            <div className="mt-3">
+            <div>
               <a
                 href={safeHref}
                 target="_blank"
@@ -505,41 +485,23 @@ export function ResourceCard({
     const primaryRepoHref = safeRepoHref ?? safeHref;
     return (
       <article
-        className={`group h-full md:h-[236px] border rounded-xl p-5 transition-all duration-150 flex flex-col justify-between ${surfaceClasses}`}
+        className={`motion-card group border rounded-[4px] p-5 flex flex-col justify-between gap-4 ${surfaceClasses}`}
       >
-        <div className="min-w-0">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-raised border border-hairline flex items-center justify-center shrink-0">
-                <Github className="w-4 h-4 text-ink" aria-hidden="true" />
-              </div>
-
-              <div className="min-w-0">
-                {primaryRepoHref ? (
-                  <a
-                    href={primaryRepoHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-display text-[15px] font-semibold text-ink group-hover:underline underline-offset-4 decoration-ink-muted rounded-sm max-w-full"
-                  >
-                    <span className="truncate">{item.title}</span>
-                    <ArrowUpRight
-                      className="w-3.5 h-3.5 text-ink-muted group-hover:text-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform duration-150 shrink-0"
-                      aria-hidden="true"
-                    />
-                  </a>
-                ) : (
-                  <h3 className="font-display text-[15px] font-semibold text-ink truncate">
-                    {item.title}
-                  </h3>
-                )}
-                {(repoLabel || hostname) && (
-                  <p className="text-xs font-mono text-ink-muted truncate">
+        <div className="min-w-0 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+              <span className="tabular-nums shrink-0">{archiveIndex}</span>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">Repo</span>
+              {(repoLabel || hostname) && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="normal-case tracking-normal truncate">
                     {repoLabel ?? hostname}
-                  </p>
-                )}
-              </div>
-            </div>
+                  </span>
+                </>
+              )}
+            </span>
 
             {safeHref && safeRepoHref && (
               <a
@@ -548,16 +510,45 @@ export function ResourceCard({
                 rel="noopener noreferrer"
                 aria-label={`Open website for ${item.title}`}
                 title={`Website: ${hostname ?? safeHref}`}
-                className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-hairline bg-raised hover:bg-ink hover:text-card hover:border-ink text-ink transition-colors duration-150 shrink-0"
+                className="motion-press inline-flex items-center gap-1 text-xs font-mono text-ink-muted hover:text-ink shrink-0"
               >
-                <Globe className="w-4 h-4" aria-hidden="true" />
+                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="sr-only sm:not-sr-only">Site</span>
               </a>
             )}
           </div>
 
-          <p className="mt-3 text-sm text-ink-secondary leading-relaxed line-clamp-4">
-            {item.description}
-          </p>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Github
+              className="w-4 h-4 text-ink shrink-0 mt-1"
+              aria-hidden="true"
+            />
+
+            <div className="min-w-0">
+              {primaryRepoHref ? (
+                <a
+                  href={primaryRepoHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-display text-[17px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink-muted rounded-[2px] max-w-full"
+                >
+                  <span className="truncate">{item.title}</span>
+                  <ArrowUpRight
+                    className="w-3.5 h-3.5 text-ink-muted group-hover:text-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform duration-150 shrink-0"
+                    aria-hidden="true"
+                  />
+                </a>
+              ) : (
+                <h3 className="font-display text-[17px] font-semibold text-ink leading-snug truncate">
+                  {item.title}
+                </h3>
+              )}
+
+              <p className="mt-1.5 text-[13px] text-ink-secondary leading-relaxed line-clamp-3">
+                {item.description}
+              </p>
+            </div>
+          </div>
         </div>
 
         {renderMetadata()}
@@ -565,64 +556,73 @@ export function ResourceCard({
     );
   }
 
-  // 5. Standard Website / Skill Link Card (with optional top-right GitHub repo button)
+  // 5. Standard Website / Skill Link Card
   if (item.itemType === 'link') {
     return (
       <article
-        className={`group h-full md:h-[236px] border rounded-xl p-5 transition-all duration-150 flex flex-col justify-between ${surfaceClasses}`}
+        className={`motion-card group border rounded-[4px] p-5 flex flex-col justify-between gap-4 ${surfaceClasses}`}
       >
-        <div className="min-w-0">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-raised border border-hairline flex items-center justify-center shrink-0 overflow-hidden">
-                {faviconUrl && !faviconFailed ? (
-                  <img
-                    src={faviconUrl}
-                    alt={`${item.title} icon`}
-                    referrerPolicy="no-referrer"
-                    onError={() => setFaviconFailed(true)}
-                    className="w-4 h-4 object-contain"
-                  />
-                ) : (
-                  <span className="text-xs font-display font-semibold text-ink-secondary uppercase">
-                    {item.title.slice(0, 1)}
-                  </span>
-                )}
-              </div>
-
-              <div className="min-w-0">
-                {safeHref ? (
-                  <a
-                    href={safeHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-display text-[15px] font-semibold text-ink group-hover:underline underline-offset-4 decoration-ink-muted rounded-sm max-w-full"
-                  >
-                    <span className="truncate">{item.title}</span>
-                    <ArrowUpRight
-                      className="w-3.5 h-3.5 text-ink-muted group-hover:text-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform duration-150 shrink-0"
-                      aria-hidden="true"
-                    />
-                  </a>
-                ) : (
-                  <h3 className="font-display text-[15px] font-semibold text-ink truncate">
-                    {item.title}
-                  </h3>
-                )}
-                {hostname && (
-                  <p className="text-xs font-mono text-ink-muted truncate">
+        <div className="min-w-0 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+              <span className="tabular-nums shrink-0">{archiveIndex}</span>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">Link</span>
+              {hostname && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="normal-case tracking-normal truncate">
                     {hostname}
-                  </p>
-                )}
-              </div>
-            </div>
+                  </span>
+                </>
+              )}
+            </span>
 
-            {renderRepoIconButton()}
+            {renderRepoTextLink()}
           </div>
 
-          <p className="mt-3 text-sm text-ink-secondary leading-relaxed line-clamp-4">
-            {item.description}
-          </p>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-5 h-5 rounded-[2px] flex items-center justify-center shrink-0 overflow-hidden mt-0.5">
+              {faviconUrl && !faviconFailed ? (
+                <img
+                  src={faviconUrl}
+                  alt={`${item.title} icon`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setFaviconFailed(true)}
+                  className="w-4 h-4 object-contain"
+                />
+              ) : (
+                <span className="text-[11px] font-mono font-semibold text-ink-secondary uppercase">
+                  {item.title.slice(0, 1)}
+                </span>
+              )}
+            </div>
+
+            <div className="min-w-0">
+              {safeHref ? (
+                <a
+                  href={safeHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-display text-[17px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink-muted rounded-[2px] max-w-full"
+                >
+                  <span className="truncate">{item.title}</span>
+                  <ArrowUpRight
+                    className="w-3.5 h-3.5 text-ink-muted group-hover:text-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform duration-150 shrink-0"
+                    aria-hidden="true"
+                  />
+                </a>
+              ) : (
+                <h3 className="font-display text-[17px] font-semibold text-ink leading-snug truncate">
+                  {item.title}
+                </h3>
+              )}
+
+              <p className="mt-1.5 text-[13px] text-ink-secondary leading-relaxed line-clamp-3">
+                {item.description}
+              </p>
+            </div>
+          </div>
         </div>
 
         {renderMetadata()}
@@ -635,63 +635,51 @@ export function ResourceCard({
     return (
       <article
         onClick={() => onInspect?.(item)}
-        className={`group h-full md:h-[236px] border rounded-xl p-5 transition-all duration-150 flex flex-col justify-between cursor-pointer ${surfaceClasses}`}
+        className={`motion-card group border rounded-[4px] p-5 flex flex-col justify-between gap-4 cursor-pointer ${surfaceClasses}`}
       >
-        <div className="min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs text-ink-muted mb-0.5">
-                <Terminal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Prompt</span>
-              </div>
-              <h3 className="font-display text-[15px] font-semibold text-ink truncate group-hover:underline underline-offset-4 decoration-ink-muted">
-                {item.title}
-              </h3>
+        <div className="min-w-0 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+              <span className="tabular-nums">{archiveIndex}</span>
+              <span aria-hidden="true">·</span>
+              <span>Prompt</span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {renderRepoIconButton()}
+            <div className="flex items-center gap-3 shrink-0">
+              {renderRepoTextLink()}
               <button
                 type="button"
                 onClick={handleCopyContent}
                 disabled={!item.content}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-raised hover:bg-ink hover:text-card hover:border-ink text-ink transition-colors duration-150 whitespace-nowrap cursor-pointer disabled:opacity-40"
+                className="motion-press inline-flex items-center gap-1 text-xs font-medium text-ink hover:underline underline-offset-4 whitespace-nowrap cursor-pointer disabled:opacity-40"
                 aria-live="polite"
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copied!</span>
+                    <Check className="w-3 h-3" aria-hidden="true" />
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Copy className="w-3 h-3" aria-hidden="true" />
                     <span>Copy</span>
                   </>
                 )}
               </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onInspect?.(item);
-                }}
-                aria-label={`Open full prompt: ${item.title}`}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-card hover:border-ink-secondary text-ink-secondary hover:text-ink transition-colors duration-150 whitespace-nowrap cursor-pointer"
-              >
-                <Maximize2 className="w-3 h-3" aria-hidden="true" />
-                <span>View</span>
-              </button>
+              {renderInspectTrigger('View')}
             </div>
           </div>
 
-          <p className="mt-2 text-sm text-ink-secondary leading-relaxed line-clamp-2">
+          <h3 className="font-display text-[17px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink-muted">
+            {item.title}
+          </h3>
+
+          <p className="text-[13px] text-ink-secondary leading-relaxed line-clamp-2">
             {item.description}
           </p>
 
           {item.content && (
-            <div className="mt-2.5 px-3 py-2 rounded-lg bg-raised border border-hairline font-mono text-[12px] leading-snug text-ink-secondary line-clamp-2">
+            <div className="pt-2.5 border-t border-hairline bg-raised/40 px-3 py-2 font-mono text-[12px] leading-snug text-ink-secondary line-clamp-3">
               {item.content}
             </div>
           )}
@@ -706,45 +694,36 @@ export function ResourceCard({
   return (
     <article
       onClick={() => onInspect?.(item)}
-      className={`group h-full md:h-[236px] border rounded-xl p-5 transition-all duration-150 flex flex-col justify-between cursor-pointer ${surfaceClasses}`}
+      className={`motion-card group border rounded-[4px] p-5 flex flex-col justify-between gap-4 cursor-pointer ${surfaceClasses}`}
     >
-      <div className="min-w-0">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs text-ink-muted mb-0.5">
-              <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Note</span>
-            </div>
-            <h3 className="font-display text-[15px] font-semibold text-ink truncate group-hover:underline underline-offset-4 decoration-ink-muted">
-              {item.title}
-            </h3>
+      <div className="min-w-0 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+            <span className="tabular-nums">{archiveIndex}</span>
+            <span aria-hidden="true">·</span>
+            <span>Note</span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {renderRepoIconButton()}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onInspect?.(item);
-              }}
-              aria-label={`Read full note: ${item.title}`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-raised hover:border-ink-secondary text-ink transition-colors duration-150 shrink-0 whitespace-nowrap cursor-pointer"
-            >
-              <Maximize2 className="w-3 h-3" aria-hidden="true" />
-              <span>Read note</span>
-            </button>
+          <div className="flex items-center gap-3 shrink-0">
+            {renderRepoTextLink()}
+            {renderInspectTrigger('Read')}
           </div>
         </div>
 
-        <p className="mt-2.5 text-sm text-ink-secondary leading-relaxed line-clamp-3">
+        <h3 className="font-display text-[17px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink-muted">
+          {item.title}
+        </h3>
+
+        <p className="text-[13px] text-ink-secondary leading-relaxed line-clamp-3">
           {item.description}
         </p>
 
         {(item.content || safeHref) && (
-          <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-ink-muted">
+          <div className="pt-2.5 border-t border-hairline/70 flex items-center justify-between gap-3 text-xs text-ink-muted">
             {item.content ? (
-              <span className="truncate italic">{item.content}</span>
+              <span className="line-clamp-2 italic text-ink-secondary">
+                {item.content}
+              </span>
             ) : (
               <span />
             )}

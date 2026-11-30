@@ -160,9 +160,8 @@ function unpackMetaToFormFields(
 }
 
 /**
- * Modal form for Creating or Updating a designer workbench resource
- * (links, dual-link skills, standalone GitHub repos, font pairings, palettes,
- * reusable UI components, prompts, or notes) with Magic Paste AI classification.
+ * Add / Edit modal form matching the warm paper archive palette, compact 4-8px radii,
+ * 44px controls, Magic Paste AI classification, and public/private controls.
  */
 export function ResourceModal({
   open,
@@ -370,24 +369,32 @@ export function ResourceModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 backdrop-blur-[1px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 backdrop-blur-[1px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="resource-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-card border border-hairline rounded-xl p-6 sm:p-7">
+      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-card border border-ink/20 rounded-[6px] p-6 sm:p-7 shadow-[0_20px_50px_-18px_rgba(31,27,22,0.28)]">
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-hairline">
-          <h2
-            id="resource-modal-title"
-            className="font-display text-lg font-semibold text-ink"
-          >
-            {editingItem ? 'Edit Resource' : 'Add Resource'}
-          </h2>
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted mb-0.5">
+              Archive Entry
+            </p>
+            <h2
+              id="resource-modal-title"
+              className="font-display text-xl font-semibold text-ink"
+            >
+              {editingItem ? 'Edit Resource' : 'Add Resource'}
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-1.5 text-ink-muted hover:text-ink rounded-lg transition-colors cursor-pointer"
+            className="motion-press p-1.5 text-ink-muted hover:text-ink rounded-[3px] cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -395,7 +402,7 @@ export function ResourceModal({
 
         {/* Magic Paste section */}
         {!editingItem && (
-          <div className="mt-5 p-4 rounded-xl bg-canvas border border-hairline">
+          <div className="mt-5 pb-5 border-b border-hairline">
             <div className="flex items-center justify-between gap-3 mb-2">
               <label
                 htmlFor="magic-paste-input"
@@ -403,8 +410,8 @@ export function ResourceModal({
               >
                 Magic Paste
               </label>
-              <span className="text-[11px] text-ink-muted">
-                URL, GitHub repo, fonts, hexes, snippet, or note
+              <span className="font-mono text-[11px] text-ink-muted">
+                URL, repo, fonts, hexes, or note
               </span>
             </div>
 
@@ -414,7 +421,7 @@ export function ResourceModal({
               value={magicInput}
               onChange={(e) => setMagicInput(e.target.value)}
               placeholder="Paste a website or GitHub link, font pairing, hex palette, component snippet, or prompt…"
-              className="w-full p-2.5 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted resize-y"
+              className="w-full p-2.5 bg-raised/55 border border-hairline-strong focus:border-ink focus:outline-none rounded-[4px] text-sm text-ink placeholder:text-ink-muted resize-y"
             />
 
             <div className="mt-2.5 flex items-center justify-between gap-3">
@@ -425,7 +432,7 @@ export function ResourceModal({
                 type="button"
                 onClick={handleMagicClassify}
                 disabled={classifying || !magicInput.trim()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-ink text-card rounded-lg hover:bg-ink-secondary transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 cursor-pointer"
+                className="motion-press inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-medium bg-ink text-card rounded-[4px] hover:bg-ink-secondary whitespace-nowrap shrink-0 disabled:opacity-45 cursor-pointer"
               >
                 {classifying ? (
                   <>
@@ -447,14 +454,14 @@ export function ResourceModal({
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-lg bg-danger/8 border border-danger/30 text-xs text-danger"
+              className="p-3 rounded-[6px] bg-danger/8 border border-danger/30 text-xs text-danger"
             >
               {error}
             </div>
           )}
 
           {aiStatusNote && (
-            <div className="p-3 rounded-lg bg-raised border border-hairline text-xs text-ink-secondary">
+            <div className="p-3 rounded-[6px] bg-raised border border-hairline text-xs text-ink-secondary">
               {aiStatusNote}
             </div>
           )}
@@ -464,7 +471,7 @@ export function ResourceModal({
               <span className="block text-xs font-medium text-ink-secondary mb-1.5">
                 Type
               </span>
-              <div className="inline-flex items-center p-1 bg-card border border-hairline rounded-lg flex-wrap">
+              <div className="flex items-center gap-x-3.5 gap-y-1 flex-wrap pt-1">
                 {ITEM_TYPES.map((typeOption) => {
                   const active = form.itemType === typeOption;
                   return (
@@ -483,10 +490,10 @@ export function ResourceModal({
                                 : prev.pricing,
                         }))
                       }
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+                      className={`motion-press py-1 text-xs cursor-pointer ${
                         active
-                          ? 'bg-raised text-ink border-hairline'
-                          : 'text-ink-muted hover:text-ink border-transparent'
+                          ? 'text-ink font-semibold underline decoration-2 underline-offset-[5px] decoration-ink'
+                          : 'text-ink-muted hover:text-ink'
                       }`}
                     >
                       {TYPE_LABELS[typeOption]}
@@ -500,7 +507,7 @@ export function ResourceModal({
               <span className="block text-xs font-medium text-ink-secondary mb-1.5">
                 Card preview preset
               </span>
-              <div className="inline-flex items-center p-1 bg-card border border-hairline rounded-lg flex-wrap">
+              <div className="flex items-center gap-x-3 gap-y-1 flex-wrap pt-1">
                 {META_KIND_OPTIONS.map((option) => {
                   const active = form.metaKind === option.id;
                   return (
@@ -508,10 +515,10 @@ export function ResourceModal({
                       key={option.id}
                       type="button"
                       onClick={() => handleMetaKindChange(option.id)}
-                      className={`px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`motion-press py-1 text-xs cursor-pointer whitespace-nowrap ${
                         active
-                          ? 'bg-raised text-ink border-hairline'
-                          : 'text-ink-muted hover:text-ink border-transparent'
+                          ? 'text-ink font-semibold underline decoration-2 underline-offset-[5px] decoration-ink'
+                          : 'text-ink-muted hover:text-ink'
                       }`}
                     >
                       {option.label}
@@ -536,7 +543,7 @@ export function ResourceModal({
               value={form.title}
               onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
               placeholder="e.g., Phosphor Icons, Editorial Serif Pair, Liquid Glass Button"
-              className="w-full h-10 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted"
+              className="w-full h-11 px-3 bg-raised/65 border border-hairline-strong focus:border-ink focus:outline-none rounded-[6px] text-sm text-ink placeholder:text-ink-muted"
             />
           </div>
 
@@ -556,7 +563,7 @@ export function ResourceModal({
                 setForm((prev) => ({ ...prev, description: e.target.value }))
               }
               placeholder="Concise summary of what this resource is and when to use it."
-              className="w-full p-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted resize-y"
+              className="w-full p-3 bg-raised/65 border border-hairline-strong focus:border-ink focus:outline-none rounded-[6px] text-sm text-ink placeholder:text-ink-muted resize-y"
             />
           </div>
 
@@ -577,7 +584,7 @@ export function ResourceModal({
                     category: e.target.value as ResourceCategory,
                   }))
                 }
-                className="w-full h-10 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink"
+                className="w-full h-11 px-3 bg-raised/65 border border-hairline-strong focus:border-ink focus:outline-none rounded-[6px] text-sm text-ink"
               >
                 {CATEGORIES.map((category) => (
                   <option key={category} value={category}>
@@ -603,7 +610,7 @@ export function ResourceModal({
                     pricing: e.target.value as ResourcePricing,
                   }))
                 }
-                className="w-full h-10 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink"
+                className="w-full h-11 px-3 bg-raised/65 border border-hairline-strong focus:border-ink focus:outline-none rounded-[6px] text-sm text-ink"
               >
                 {PRICING_OPTIONS.map((option) => (
                   <option key={option} value={option}>
@@ -616,13 +623,13 @@ export function ResourceModal({
 
           {/* Rich Designer Preview Fields */}
           {form.metaKind === 'font_pairing' && (
-            <div className="p-4 rounded-xl bg-canvas border border-hairline space-y-3">
+            <div className="p-4 rounded-[6px] bg-canvas border border-hairline space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-ink">
                   Live Google Font Pairing
                 </span>
-                <span className="text-[11px] text-ink-muted">
-                  Loads directly inside the card
+                <span className="font-mono text-[11px] text-ink-muted">
+                  Loads inside the card
                 </span>
               </div>
 
@@ -642,8 +649,8 @@ export function ResourceModal({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, headingFont: e.target.value }))
                     }
-                    placeholder="Instrument Serif"
-                    className="w-full h-9 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted"
+                    placeholder="Fraunces"
+                    className="w-full h-10 px-3 bg-raised/70 border border-hairline-strong focus:border-ink focus:outline-none rounded-[4px] text-sm text-ink placeholder:text-ink-muted"
                   />
                 </div>
                 <div>
@@ -661,7 +668,7 @@ export function ResourceModal({
                       setForm((prev) => ({ ...prev, bodyFont: e.target.value }))
                     }
                     placeholder="DM Sans"
-                    className="w-full h-9 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted"
+                    className="w-full h-10 px-3 bg-raised/70 border border-hairline-strong focus:border-ink focus:outline-none rounded-[4px] text-sm text-ink placeholder:text-ink-muted"
                   />
                 </div>
               </div>
@@ -682,7 +689,7 @@ export function ResourceModal({
                       setForm((prev) => ({ ...prev, fontAesthetic: e.target.value }))
                     }
                     placeholder="Modern SaaS, Editorial, Vintage"
-                    className="w-full h-9 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted"
+                    className="w-full h-10 px-3 bg-raised/70 border border-hairline-strong focus:border-ink focus:outline-none rounded-[4px] text-sm text-ink placeholder:text-ink-muted"
                   />
                 </div>
                 <div>
@@ -700,13 +707,13 @@ export function ResourceModal({
                       setForm((prev) => ({ ...prev, sampleText: e.target.value }))
                     }
                     placeholder="Crafted interfaces with editorial poise."
-                    className="w-full h-9 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted"
+                    className="w-full h-10 px-3 bg-raised/70 border border-hairline-strong focus:border-ink focus:outline-none rounded-[4px] text-sm text-ink placeholder:text-ink-muted"
                   />
                 </div>
               </div>
 
               {(cleanHeadingFont || cleanBodyFont) && (
-                <div className="p-3 rounded-lg bg-card border border-hairline">
+                <div className="p-3 rounded-[4px] bg-card border border-hairline">
                   <p
                     style={{
                       fontFamily: `"${cleanHeadingFont || cleanBodyFont}", var(--font-display)`,
@@ -730,7 +737,7 @@ export function ResourceModal({
           )}
 
           {form.metaKind === 'palette' && (
-            <div className="p-4 rounded-xl bg-canvas border border-hairline space-y-3">
+            <div className="p-4 rounded-[6px] bg-canvas border border-hairline space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="palette-colors-input"
@@ -738,7 +745,7 @@ export function ResourceModal({
                 >
                   Color Swatches (2–8 hex codes)
                 </label>
-                <span className="text-[11px] text-ink-muted">
+                <span className="font-mono text-[11px] text-ink-muted">
                   Click swatch on card to copy
                 </span>
               </div>
@@ -752,19 +759,19 @@ export function ResourceModal({
                     setForm((prev) => ({ ...prev, paletteColors: e.target.value }))
                   }
                   placeholder="#F7F4EE, #1F1B16, #D9363E, #0E9384"
-                  className="flex-1 h-9 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm font-mono text-ink placeholder:text-ink-muted"
+                  className="flex-1 h-10 px-3 bg-raised/70 border border-hairline-strong focus:border-ink focus:outline-none rounded-[4px] text-sm font-mono text-ink placeholder:text-ink-muted"
                 />
                 <input
                   type="color"
                   value={pickerColor}
                   onChange={(e) => setPickerColor(e.target.value)}
                   aria-label="Pick color to add"
-                  className="w-9 h-9 p-0.5 bg-raised border border-hairline rounded-lg cursor-pointer shrink-0"
+                  className="w-10 h-10 p-0.5 bg-raised/70 border border-hairline-strong rounded-[4px] cursor-pointer shrink-0"
                 />
                 <button
                   type="button"
                   onClick={handleAddSwatch}
-                  className="inline-flex items-center gap-1 px-2.5 h-9 text-xs font-medium bg-card border border-hairline hover:border-ink-secondary text-ink rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="motion-press inline-flex items-center gap-1 px-3 h-10 text-xs font-medium bg-card border border-hairline-strong hover:border-ink text-ink rounded-[4px] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Add</span>
@@ -779,11 +786,11 @@ export function ResourceModal({
                       type="button"
                       onClick={() => handleRemoveSwatch(hex)}
                       title={`Click to remove ${hex}`}
-                      className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-lg bg-card border border-hairline hover:border-danger text-xs font-mono text-ink cursor-pointer"
+                      className="motion-press inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-[4px] bg-card border border-hairline-strong hover:border-danger text-xs font-mono text-ink cursor-pointer"
                     >
                       <span
                         style={{ backgroundColor: hex }}
-                        className="w-3.5 h-3.5 rounded-full border border-hairline"
+                        className="w-3.5 h-3.5 rounded-full border border-ink/15"
                       />
                       <span>{hex}</span>
                       <X className="w-3 h-3 text-ink-muted" aria-hidden="true" />
@@ -795,7 +802,7 @@ export function ResourceModal({
           )}
 
           {form.metaKind === 'component' && (
-            <div className="p-4 rounded-xl bg-canvas border border-hairline space-y-2">
+            <div className="p-4 rounded-[6px] bg-canvas border border-hairline space-y-2">
               <label
                 htmlFor="component-framework"
                 className="block text-xs font-medium text-ink"
@@ -813,7 +820,7 @@ export function ResourceModal({
                   }))
                 }
                 placeholder="Tailwind, CSS, React, Framer Motion"
-                className="w-full h-9 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted"
+                className="w-full h-10 px-3 bg-raised/70 border border-hairline-strong focus:border-ink focus:outline-none rounded-[4px] text-sm text-ink placeholder:text-ink-muted"
               />
             </div>
           )}
@@ -841,7 +848,7 @@ export function ResourceModal({
                     setForm((prev) => ({ ...prev, url: e.target.value }))
                   }
                   placeholder="https://example.com"
-                  className="w-full h-10 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted font-mono"
+                  className="w-full h-11 px-3 bg-raised/65 border border-hairline-strong focus:border-ink focus:outline-none rounded-[6px] text-sm text-ink placeholder:text-ink-muted font-mono"
                 />
               </div>
             )}
@@ -853,7 +860,7 @@ export function ResourceModal({
               >
                 {form.itemType === 'repo'
                   ? 'GitHub Repository URL'
-                  : 'GitHub Repository URL (optional — adds top-right GitHub button)'}
+                  : 'GitHub Repository URL (optional — adds quick GitHub link)'}
               </label>
               <input
                 id="resource-repo-url"
@@ -864,14 +871,14 @@ export function ResourceModal({
                   setForm((prev) => ({ ...prev, repoUrl: e.target.value }))
                 }
                 placeholder="https://github.com/owner/repository"
-                className="w-full h-10 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted font-mono"
+                className="w-full h-11 px-3 bg-raised/65 border border-hairline-strong focus:border-ink focus:outline-none rounded-[6px] text-sm text-ink placeholder:text-ink-muted font-mono"
               />
             </div>
 
             {duplicateMatch && (
               <div
                 role="status"
-                className="flex items-start gap-2 p-2.5 rounded-lg bg-raised border border-hairline text-xs text-ink-secondary"
+                className="flex items-start gap-2 p-2.5 rounded-[4px] bg-raised border border-hairline text-xs text-ink-secondary"
               >
                 <AlertTriangle
                   className="w-3.5 h-3.5 shrink-0 mt-0.5 text-ink"
@@ -915,7 +922,7 @@ export function ResourceModal({
                       ? 'Paste the reusable prompt template here…'
                       : 'Write your personal notes or takeaways here…'
                 }
-                className={`w-full p-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted resize-y ${
+                className={`w-full p-3 bg-raised/65 border border-hairline-strong focus:border-ink focus:outline-none rounded-[6px] text-sm text-ink placeholder:text-ink-muted resize-y ${
                   form.itemType === 'prompt' || form.metaKind === 'component'
                     ? 'font-mono text-[13px]'
                     : ''
@@ -937,7 +944,7 @@ export function ResourceModal({
               value={form.tags}
               onChange={(e) => setForm((prev) => ({ ...prev, tags: e.target.value }))}
               placeholder="layout, typography, figma"
-              className="w-full h-10 px-3 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-lg text-sm text-ink placeholder:text-ink-muted"
+              className="w-full h-11 px-3 bg-raised/65 border border-hairline-strong focus:border-ink focus:outline-none rounded-[6px] text-sm text-ink placeholder:text-ink-muted"
             />
             <p className="mt-1 text-[11px] text-ink-muted">
               Near-duplicates and compound tags automatically normalize on save (e.g. layout-tips → layout, tips).
@@ -951,7 +958,7 @@ export function ResourceModal({
                 setForm((prev) => ({ ...prev, isPublic: !prev.isPublic }))
               }
               aria-pressed={form.isPublic}
-              className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-hairline bg-raised hover:border-ink-secondary transition-colors text-left cursor-pointer"
+              className="motion-press w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[6px] border border-hairline-strong bg-raised/65 hover:border-ink text-left cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 {form.isPublic ? (
@@ -980,14 +987,14 @@ export function ResourceModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-ink-secondary hover:text-ink border border-hairline rounded-lg transition-colors cursor-pointer"
+              className="motion-press h-11 px-4 text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong rounded-[6px] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 text-xs font-medium bg-ink text-card rounded-lg hover:bg-ink-secondary transition-colors disabled:opacity-50 cursor-pointer"
+              className="motion-press h-11 px-5 text-xs font-medium bg-ink text-card rounded-[6px] hover:bg-ink-secondary disabled:opacity-50 cursor-pointer"
             >
               {saving
                 ? 'Saving…'

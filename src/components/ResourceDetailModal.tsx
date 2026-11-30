@@ -2,15 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
-  Code2,
   Copy,
-  FileText,
   Github,
   Lock,
-  Palette,
   Pencil,
-  Terminal,
-  Type as TypeIcon,
   X,
 } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
@@ -29,8 +24,9 @@ interface ResourceDetailModalProps {
 }
 
 /**
- * Expanded overlay reader for Prompts, Notes, Font Pairings, Color Palettes,
- * and Reusable Components so long text and rich previews never stretch grid rows.
+ * Editorial folio reader modal for Prompts, Notes, Font Pairings, Color Palettes,
+ * and Reusable Components—placing copy triggers directly on specimen/code plates
+ * and keeping header navigation restrained and typographic.
  */
 export function ResourceDetailModal({
   item,
@@ -113,52 +109,19 @@ export function ResourceDetailModal({
     }, 1600);
   };
 
-  const renderTypeBadge = () => {
+  const getTypeLabel = () => {
     if (fontMeta) {
-      return (
-        <>
-          <TypeIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>
-            Font pairing{fontMeta.aesthetic ? ` · ${fontMeta.aesthetic}` : ''}
-          </span>
-        </>
-      );
+      return `Font pairing${fontMeta.aesthetic ? ` · ${fontMeta.aesthetic}` : ''}`;
     }
-    if (paletteMeta) {
-      return (
-        <>
-          <Palette className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Color palette</span>
-        </>
-      );
-    }
-    if (componentMeta) {
-      return (
-        <>
-          <Code2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Component · {componentMeta.framework}</span>
-        </>
-      );
-    }
-    if (item.itemType === 'prompt') {
-      return (
-        <>
-          <Terminal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Prompt</span>
-        </>
-      );
-    }
-    return (
-      <>
-        <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        <span>Note</span>
-      </>
-    );
+    if (paletteMeta) return 'Color palette';
+    if (componentMeta) return `Component · ${componentMeta.framework}`;
+    if (item.itemType === 'prompt') return 'Prompt';
+    return 'Note';
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 backdrop-blur-[2px] p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 backdrop-blur-[1px] p-4 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="resource-detail-title"
@@ -166,12 +129,12 @@ export function ResourceDetailModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[85vh] flex flex-col bg-card border border-hairline rounded-xl overflow-hidden shadow-sm">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-hairline">
+      <div className="w-full max-w-2xl max-h-[86vh] flex flex-col bg-card border border-ink/20 rounded-[6px] overflow-hidden shadow-[0_20px_50px_-18px_rgba(31,27,22,0.28)]">
+        {/* Top Folio Header */}
+        <div className="px-6 sm:px-7 pt-6 pb-5 border-b border-hairline flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-ink-muted mb-1.5">
-              {renderTypeBadge()}
+            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-ink-muted mb-2">
+              <span>{getTypeLabel()}</span>
               {!item.isPublic && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -184,61 +147,19 @@ export function ResourceDetailModal({
             </div>
             <h2
               id="resource-detail-title"
-              className="font-display text-lg sm:text-xl font-semibold text-ink leading-snug"
+              className="font-display text-2xl sm:text-[26px] font-semibold text-ink leading-tight tracking-[-0.015em]"
             >
               {item.title}
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {(item.itemType === 'prompt' || componentMeta) && item.content && (
-              <button
-                type="button"
-                onClick={handleCopyContent}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-raised hover:bg-ink hover:text-card hover:border-ink text-ink transition-colors whitespace-nowrap cursor-pointer"
-                aria-live="polite"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{componentMeta ? 'Copy code' : 'Copy prompt'}</span>
-                  </>
-                )}
-              </button>
-            )}
-
-            {paletteMeta && (
-              <button
-                type="button"
-                onClick={handleCopyContent}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-raised hover:bg-ink hover:text-card hover:border-ink text-ink transition-colors whitespace-nowrap cursor-pointer"
-                aria-live="polite"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copied all!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copy hexes</span>
-                  </>
-                )}
-              </button>
-            )}
-
+          <div className="flex items-center gap-3 shrink-0 pt-0.5">
             {safeRepoHref && (
               <a
                 href={safeRepoHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-card hover:border-ink-secondary text-ink-secondary hover:text-ink transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary hover:text-ink hover:underline underline-offset-4 whitespace-nowrap"
               >
                 <Github className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Repo</span>
@@ -252,7 +173,7 @@ export function ResourceDetailModal({
                   onClose();
                   onEdit(item);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-card hover:border-ink-secondary text-ink-secondary hover:text-ink transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary hover:text-ink hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Edit</span>
@@ -263,29 +184,29 @@ export function ResourceDetailModal({
               type="button"
               onClick={onClose}
               aria-label="Close detail view"
-              className="p-1.5 text-ink-muted hover:text-ink rounded-lg transition-colors cursor-pointer"
+              className="motion-press inline-flex items-center justify-center w-8 h-8 text-ink-muted hover:text-ink rounded-[3px] cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Scrollable reading / specimen body */}
-        <div className="px-6 py-5 overflow-y-auto space-y-5">
+        {/* Scrollable Specimen / Reading Body */}
+        <div className="px-6 sm:px-7 py-6 overflow-y-auto space-y-6">
           <p className="text-[15px] text-ink-secondary leading-relaxed max-w-prose">
             {item.description}
           </p>
 
           {fontMeta && (
-            <div className="p-5 rounded-xl bg-raised border border-hairline space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted pb-3 border-b border-hairline">
+            <div className="py-5 border-y border-hairline space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                 <span>
                   Heading: <strong className="font-semibold text-ink">{fontMeta.headingFont}</strong>
                   <span className="mx-2" aria-hidden="true">·</span>
                   Body: <strong className="font-semibold text-ink">{fontMeta.bodyFont}</strong>
                 </span>
                 {fontMeta.aesthetic && (
-                  <span>Aesthetic: {fontMeta.aesthetic}</span>
+                  <span className="font-mono text-[11px]">{fontMeta.aesthetic}</span>
                 )}
               </div>
 
@@ -311,7 +232,7 @@ export function ResourceDetailModal({
                 </p>
               </div>
 
-              <div className="pt-2">
+              <div>
                 <a
                   href={getGoogleFontsBrowseUrl(
                     fontMeta.headingFont,
@@ -329,34 +250,85 @@ export function ResourceDetailModal({
           )}
 
           {paletteMeta && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {paletteMeta.colors.map((hex) => (
+            <div className="py-5 border-y border-hairline space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+                  Swatches ({paletteMeta.colors.length})
+                </span>
                 <button
-                  key={hex}
                   type="button"
-                  onClick={() => handleCopyHex(hex)}
-                  className="group/swatch text-left rounded-xl border border-hairline bg-canvas p-2.5 hover:border-ink-secondary transition-colors cursor-pointer"
+                  onClick={handleCopyContent}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                  aria-live="polite"
                 >
-                  <div
-                    style={{ backgroundColor: hex }}
-                    className="w-full h-16 rounded-lg border border-hairline"
-                  />
-                  <div className="mt-2 flex items-center justify-between gap-1 text-xs font-mono">
-                    <span className="text-ink font-medium">{hex}</span>
-                    <span className="text-ink-muted">
-                      {copiedHex === hex ? 'Copied' : 'Copy'}
-                    </span>
-                  </div>
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Copied all</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Copy all hexes</span>
+                    </>
+                  )}
                 </button>
-              ))}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {paletteMeta.colors.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => handleCopyHex(hex)}
+                    className="motion-press text-left group/swatch cursor-pointer"
+                  >
+                    <div
+                      style={{ backgroundColor: hex }}
+                      className="w-full h-16 rounded-[3px] border border-ink/15"
+                    />
+                    <div className="mt-1.5 flex items-center justify-between gap-1 text-xs font-mono">
+                      <span className="text-ink font-medium">{hex}</span>
+                      <span className="text-ink-muted">
+                        {copiedHex === hex ? 'Copied' : 'Copy'}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
           {item.content &&
             (item.itemType === 'prompt' || componentMeta ? (
-              <pre className="p-4 rounded-xl bg-raised border border-hairline font-mono text-[13px] leading-relaxed text-ink whitespace-pre-wrap break-words">
-                {item.content}
-              </pre>
+              <div className="border-y border-hairline bg-raised/45">
+                <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-hairline">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+                    {componentMeta ? `${componentMeta.framework} Snippet` : 'Prompt Text'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyContent}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                    aria-live="polite"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{componentMeta ? 'Copy code' : 'Copy prompt'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="p-4 font-mono text-[13px] leading-relaxed text-ink whitespace-pre-wrap break-words">
+                  {item.content}
+                </pre>
+              </div>
             ) : (
               <div className="pt-4 border-t border-hairline text-[15px] text-ink leading-[1.75] whitespace-pre-wrap max-w-prose">
                 {item.content}
@@ -364,7 +336,7 @@ export function ResourceDetailModal({
             ))}
 
           {(safeHref || safeRepoHref) && (
-            <div className="flex flex-wrap items-center gap-4 pt-1">
+            <div className="flex flex-wrap items-center gap-5 pt-1">
               {safeHref && (
                 <a
                   href={safeHref}
@@ -392,8 +364,8 @@ export function ResourceDetailModal({
           )}
         </div>
 
-        {/* Metadata footer */}
-        <div className="px-6 py-3.5 border-t border-hairline bg-canvas flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+        {/* Unboxed Accession Metadata Strip */}
+        <div className="px-6 sm:px-7 py-3.5 border-t border-hairline flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span
               className={
@@ -426,7 +398,7 @@ export function ResourceDetailModal({
                           onTagClick(tag);
                           onClose();
                         }}
-                        className={`hover:text-ink transition-colors cursor-pointer rounded-sm ${
+                        className={`hover:text-ink transition-colors cursor-pointer rounded-[2px] ${
                           active
                             ? 'text-ink font-medium underline underline-offset-4'
                             : 'text-ink-muted'
@@ -443,9 +415,13 @@ export function ResourceDetailModal({
             )}
           </div>
 
-          <span className="text-[11px] font-mono text-ink-muted">
-            Esc to close
-          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] font-mono text-ink-muted hover:text-ink cursor-pointer"
+          >
+            Close [Esc]
+          </button>
         </div>
       </div>
     </div>

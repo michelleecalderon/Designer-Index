@@ -30,8 +30,8 @@ interface DirectoryToolbarProps {
 }
 
 /**
- * Dual-mode search bar, type filter tabs (All / Links / Repos / Prompts / Notes),
- * neutral segmented pricing bar, Grid/Table view switch, and mobile category picker.
+ * Editorial ledger search bar with flush attached AI semantic search segment
+ * (disabled, loading, and active states) and flat typographic filter row.
  */
 export function DirectoryToolbar({
   searchInputRef,
@@ -52,9 +52,11 @@ export function DirectoryToolbar({
   categoryCounts,
   totalCount,
 }: DirectoryToolbarProps) {
+  const hasQuery = searchQuery.trim().length > 0;
+
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (searchQuery.trim() && !aiSearching) {
+    if (hasQuery && !aiSearching) {
       onTriggerAISearch();
     }
   };
@@ -72,68 +74,106 @@ export function DirectoryToolbar({
     selectedCategory !== 'All' ? getCategoryAccent(selectedCategory) : null;
 
   return (
-    <div className="space-y-3">
-      {/* Dual-mode search bar */}
-      <form onSubmit={handleFormSubmit} className="relative flex items-center">
-        <Search
-          className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-          aria-hidden="true"
-        />
-        <input
-          ref={searchInputRef}
-          type="search"
-          value={searchQuery}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Filter by keyword, font, hex, repo, or describe what you need and press Enter for AI…"
-          aria-label="Search resources"
-          className="w-full h-11 pl-10 pr-40 bg-raised border border-hairline focus:border-ink focus:outline-none rounded-xl text-sm text-ink placeholder:text-ink-muted transition-colors"
-        />
+    <div className="space-y-3.5">
+      {/* Primary architectural search band with flush right AI trigger */}
+      <form
+        onSubmit={handleFormSubmit}
+        className="flex items-stretch h-11 bg-card border border-hairline-strong focus-within:border-ink rounded-[4px] overflow-hidden transition-colors"
+      >
+        <div className="relative flex-1 min-w-0 flex items-center">
+          <Search
+            className="w-4 h-4 text-ink-muted ml-3.5 shrink-0 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Filter index or ask AI…"
+            aria-label="Search resources"
+            className="w-full h-full pl-2.5 pr-3 bg-transparent focus:outline-none text-sm text-ink placeholder:text-ink-muted"
+          />
 
-        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-          {searchQuery.trim() ? (
-            <>
-              <button
-                type="button"
-                onClick={() => onSearchChange('')}
-                aria-label="Clear search"
-                className="inline-flex items-center p-1.5 text-ink-muted hover:text-ink rounded-md cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="submit"
-                disabled={aiSearching}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
-                  aiActive
-                    ? 'bg-ink text-card'
-                    : 'bg-card hover:bg-ink text-ink hover:text-card border border-hairline'
-                }`}
-              >
-                {aiSearching ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    <span>Searching…</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Ask AI</span>
-                  </>
-                )}
-              </button>
-            </>
+          {hasQuery ? (
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              aria-label="Clear search"
+              className="motion-press mr-2 inline-flex items-center justify-center w-6 h-6 text-ink-muted hover:text-ink rounded-[2px] shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           ) : (
-            <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-[11px] font-mono text-ink-muted bg-card border border-hairline rounded-md mr-1 pointer-events-none">
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block mr-3 text-[11px] font-mono text-ink-muted/70 shrink-0 pointer-events-none select-none"
+            >
               ⌘K
-            </kbd>
+            </span>
           )}
         </div>
+
+        <button
+          type="submit"
+          disabled={!hasQuery || aiSearching}
+          aria-label={
+            aiSearching
+              ? 'Searching archive with AI'
+              : !hasQuery
+                ? 'Ask AI (type a query first)'
+                : 'Ask AI to search by meaning'
+          }
+          className={`motion-press inline-flex items-center gap-1.5 px-3.5 sm:px-4 text-xs font-medium border-l border-hairline whitespace-nowrap shrink-0 ${
+            aiActive
+              ? 'bg-ink text-card cursor-pointer'
+              : hasQuery && !aiSearching
+                ? 'bg-raised/70 hover:bg-ink text-ink hover:text-card cursor-pointer'
+                : 'bg-canvas/70 text-ink-muted opacity-60 cursor-not-allowed'
+          }`}
+        >
+          {aiSearching ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              <span>Searching…</span>
+            </>
+          ) : (
+            <>
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ask AI</span>
+            </>
+          )}
+        </button>
       </form>
 
-      {/* Type filter tabs + Pricing filter + Grid/Table switch */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* Mobile category selector (< lg) */}
+      <div className="lg:hidden">
+        <label htmlFor="mobile-category-select" className="sr-only">
+          Filter by category
+        </label>
+        <select
+          id="mobile-category-select"
+          value={selectedCategory}
+          onChange={(e) => onCategoryChange(e.target.value)}
+          className={`w-full h-11 px-3.5 border focus:border-ink focus:outline-none rounded-[4px] text-sm transition-colors ${
+            mobileCategoryAccent
+              ? mobileCategoryAccent.mobileSelect
+              : 'bg-card border-hairline-strong text-ink'
+          }`}
+        >
+          <option value="All">All Categories ({totalCount})</option>
+          {CATEGORIES.map((category) => (
+            <option key={category} value={category}>
+              {category} ({categoryCounts[category] ?? 0})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Quieter separate typographic row (label-only active underlines) */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 pt-0.5 text-xs">
         <div
-          className="inline-flex items-center p-1 bg-card border border-hairline rounded-xl overflow-x-auto max-w-full"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5"
           role="group"
           aria-label="Filter by resource type"
         >
@@ -145,14 +185,22 @@ export function DirectoryToolbar({
                 type="button"
                 onClick={() => onTypeChange(tab.id)}
                 aria-pressed={active}
-                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`motion-press inline-flex items-baseline gap-1 py-1 whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-raised text-ink border-hairline'
-                    : 'text-ink-muted hover:text-ink border-transparent'
+                    ? 'text-ink font-semibold'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                <span>{tab.label}</span>
-                <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                <span
+                  className={
+                    active
+                      ? 'underline decoration-2 underline-offset-[6px] decoration-ink'
+                      : ''
+                  }
+                >
+                  {tab.label}
+                </span>
+                <span className="font-mono text-[11px] font-normal tabular-nums text-ink-muted">
                   {typeCounts[tab.id]}
                 </span>
               </button>
@@ -160,10 +208,10 @@ export function DirectoryToolbar({
           })}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 shrink-0">
           <div
-            className={`inline-flex items-center p-1 bg-card border border-hairline rounded-xl shrink-0 transition-opacity ${
-              pricingDisabled ? 'opacity-45 pointer-events-none' : ''
+            className={`flex items-center gap-x-3 transition-opacity ${
+              pricingDisabled ? 'opacity-40 pointer-events-none' : ''
             }`}
             role="group"
             aria-label="Filter by pricing"
@@ -172,12 +220,6 @@ export function DirectoryToolbar({
             {PRICING_FILTERS.map((option) => {
               const active = pricingFilter === option;
               const pricingTheme = getPricingTheme(option);
-              const activeClasses = pricingTheme
-                ? pricingTheme.filterActive
-                : 'bg-raised text-ink border-hairline';
-              const inactiveClasses = pricingTheme
-                ? `text-ink-muted ${pricingTheme.filterHover} border-transparent`
-                : 'text-ink-muted hover:text-ink border-transparent';
 
               return (
                 <button
@@ -186,8 +228,10 @@ export function DirectoryToolbar({
                   disabled={pricingDisabled}
                   onClick={() => onPricingChange(option)}
                   aria-pressed={active}
-                  className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
-                    active ? activeClasses : inactiveClasses
+                  className={`motion-press py-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'text-ink font-semibold underline decoration-2 underline-offset-[6px] decoration-ink'
+                      : `text-ink-muted ${pricingTheme?.filterHover ?? 'hover:text-ink'}`
                   }`}
                 >
                   {option}
@@ -196,8 +240,10 @@ export function DirectoryToolbar({
             })}
           </div>
 
+          <span className="h-3.5 w-px bg-hairline-strong" aria-hidden="true" />
+
           <div
-            className="inline-flex items-center p-1 bg-card border border-hairline rounded-xl shrink-0"
+            className="flex items-center gap-x-3 shrink-0"
             role="group"
             aria-label="Layout view"
           >
@@ -207,14 +253,14 @@ export function DirectoryToolbar({
               aria-pressed={viewMode === 'grid'}
               aria-label="Grid view"
               title="Card Grid"
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`motion-press inline-flex items-center gap-1 py-1 whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'grid'
-                  ? 'bg-raised text-ink border-hairline'
-                  : 'text-ink-muted hover:text-ink border-transparent'
+                  ? 'text-ink font-semibold underline decoration-2 underline-offset-[6px] decoration-ink'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Grid</span>
+              <span>Grid</span>
             </button>
             <button
               type="button"
@@ -222,41 +268,17 @@ export function DirectoryToolbar({
               aria-pressed={viewMode === 'table'}
               aria-label="Table view"
               title="Compact Table"
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`motion-press inline-flex items-center gap-1 py-1 whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-raised text-ink border-hairline'
-                  : 'text-ink-muted hover:text-ink border-transparent'
+                  ? 'text-ink font-semibold underline decoration-2 underline-offset-[6px] decoration-ink'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
               <List className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Table</span>
+              <span>Table</span>
             </button>
           </div>
         </div>
-      </div>
-
-      {/* Responsive category selector for screens narrower than lg */}
-      <div className="lg:hidden">
-        <label htmlFor="mobile-category-select" className="sr-only">
-          Filter by category
-        </label>
-        <select
-          id="mobile-category-select"
-          value={selectedCategory}
-          onChange={(e) => onCategoryChange(e.target.value)}
-          className={`w-full h-10 px-3.5 border focus:border-ink focus:outline-none rounded-xl text-sm transition-all ${
-            mobileCategoryAccent
-              ? mobileCategoryAccent.mobileSelect
-              : 'bg-raised border-hairline text-ink'
-          }`}
-        >
-          <option value="All">All Categories ({totalCount})</option>
-          {CATEGORIES.map((category) => (
-            <option key={category} value={category}>
-              {category} ({categoryCounts[category] ?? 0})
-            </option>
-          ))}
-        </select>
       </div>
     </div>
   );

@@ -22,7 +22,11 @@ import {
 } from './components/ResourceModal.tsx';
 import { ResourceTable } from './components/ResourceTable.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
-import type { ResourceItem, ResourceMeta } from './shared/constants.ts';
+import {
+  CATEGORIES,
+  type ResourceItem,
+  type ResourceMeta,
+} from './shared/constants.ts';
 import { normalizeTags } from './shared/tags.ts';
 import { getCategoryAccent } from './shared/theme.ts';
 import { sanitizeResourceMeta } from './shared/validation.ts';
@@ -336,8 +340,6 @@ function DirectoryApp() {
   }, [resources]);
 
   const filteredResources = useMemo(() => {
-    // When AI semantic search results are active, rank strictly by AI-returned IDs
-    // while still honoring active type/category/tag/pricing filters.
     const aiRank =
       aiMatchedIds !== null
         ? new Map(aiMatchedIds.map((id, index) => [id, index]))
@@ -435,9 +437,10 @@ function DirectoryApp() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <div className="max-w-6xl mx-auto px-6 sm:px-8 py-10 sm:py-14">
-        <header className="pb-8 border-b border-hairline">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="archive-shell pb-16">
+        {/* 1. Masthead */}
+        <header className="py-5 border-b border-hairline flex items-start sm:items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-baseline gap-x-3 gap-y-0.5 min-w-0">
             <a
               href="/"
               onClick={(e) => {
@@ -445,48 +448,80 @@ function DirectoryApp() {
                 resetFilters();
                 navigate('/');
               }}
-              className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-ink whitespace-nowrap shrink-0 rounded-sm"
+              className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-ink whitespace-nowrap shrink-0 rounded-[2px]"
             >
               Curated Index
             </a>
-
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="text-xs font-mono text-ink-muted tabular-nums whitespace-nowrap">
-                {loading ? 'Loading…' : `${resources.length} resources`}
-              </span>
-
-              {isAdmin && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingItem(null);
-                      setModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-ink text-card rounded-lg hover:bg-ink-secondary transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Add Resource</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={signOut}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-ink-secondary hover:text-ink border border-hairline bg-card rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Sign out</span>
-                  </button>
-                </>
-              )}
-            </div>
+            <span
+              className="hidden sm:inline-block text-ink-muted/50 select-none"
+              aria-hidden="true"
+            >
+              /
+            </span>
+            <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-ink-muted whitespace-nowrap">
+              Personal design archive
+            </span>
           </div>
 
-          <p className="mt-2.5 max-w-2xl text-[15px] text-ink-secondary leading-relaxed">
-            A minimalist personal directory of design tools, typography, AI utilities, prompts, and reference notes.
-          </p>
+          <div className="flex items-center gap-3 shrink-0 pt-1 sm:pt-0">
+            <span className="font-mono text-xs tabular-nums text-ink-muted whitespace-nowrap">
+              {loading
+                ? 'Loading…'
+                : `${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}`}
+            </span>
+
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingItem(null);
+                    setModalOpen(true);
+                  }}
+                  className="motion-press inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium bg-ink text-card rounded-[4px] hover:bg-ink-secondary whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add Resource</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="motion-press inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card rounded-[4px] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Sign out</span>
+                </button>
+              </>
+            )}
+          </div>
         </header>
 
-        <div className="mt-8 flex flex-col lg:flex-row gap-8 lg:gap-10">
+        {/* 2. Text-led Editorial Heading */}
+        <section
+          aria-labelledby="editorial-heading"
+          className="pt-[clamp(2rem,4vw,3.5rem)] pb-[clamp(2rem,4vw,3.5rem)] border-b border-hairline flex flex-col lg:flex-row lg:items-end justify-between gap-6"
+        >
+          <div className="max-w-3xl">
+            <h1
+              id="editorial-heading"
+              className="font-display text-[clamp(2.25rem,4.5vw,3.75rem)] font-semibold tracking-[-0.025em] leading-[1.04] text-ink"
+            >
+              Useful things, kept close.
+            </h1>
+            <p className="mt-3.5 max-w-[54ch] text-[15px] sm:text-base text-ink-secondary leading-relaxed">
+              A working index of design tools, type, AI utilities, prompts, and references for the next project.
+            </p>
+          </div>
+
+          <div className="hidden lg:flex items-center gap-5 font-mono text-[11px] uppercase tracking-[0.1em] text-ink-muted tabular-nums shrink-0 pb-1">
+            <span>{CATEGORIES.length} Categories</span>
+            <span aria-hidden="true">·</span>
+            <span>{loading ? '—' : `${resources.length} Indexed`}</span>
+          </div>
+        </section>
+
+        {/* 3. Archive Body: Desktop Category Rail + Main Results */}
+        <div className="archive-section-gap flex flex-col lg:flex-row gap-8 lg:gap-10">
           <CategorySidebar
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
@@ -495,6 +530,7 @@ function DirectoryApp() {
           />
 
           <main className="flex-1 min-w-0">
+            {/* 4. Primary Search + Quieter Filter Row */}
             <DirectoryToolbar
               searchInputRef={searchInputRef}
               searchQuery={searchQuery}
@@ -515,11 +551,11 @@ function DirectoryApp() {
               totalCount={resources.length}
             />
 
-            {/* Grounded AI Search Banner or Error */}
+            {/* Grounded AI Search Error or Active Summary */}
             {aiError && (
               <div
                 role="alert"
-                className="mt-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-danger/8 border border-danger/30 text-xs text-danger"
+                className="mt-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-[4px] bg-danger/8 border border-danger/30 text-xs text-danger"
               >
                 <span>{aiError}</span>
                 <button
@@ -534,7 +570,7 @@ function DirectoryApp() {
             )}
 
             {aiMatchedIds !== null && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-card border border-hairline text-xs text-ink-secondary">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[4px] bg-card border border-hairline-strong text-xs text-ink-secondary">
                 <div className="flex items-center gap-2 min-w-0">
                   <Sparkles className="w-3.5 h-3.5 text-ink shrink-0" aria-hidden="true" />
                   <span className="truncate">
@@ -551,13 +587,13 @@ function DirectoryApp() {
               </div>
             )}
 
-            {/* Active results & tag summary */}
-            <div className="mt-5 mb-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
+            {/* Ruled Results Summary Bar */}
+            <div className="mt-6 pb-3 border-b border-hairline flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
                 <span
                   className={
                     selectedCategory === 'All'
-                      ? 'text-ink-muted'
+                      ? 'font-mono uppercase tracking-[0.08em] text-[11px] text-ink-secondary'
                       : getCategoryAccent(selectedCategory).cardCategoryText
                   }
                 >
@@ -577,7 +613,7 @@ function DirectoryApp() {
                   </>
                 )}
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums text-ink-muted">
+                <span className="font-mono text-[11px] tabular-nums text-ink-muted">
                   {filteredResources.length}{' '}
                   {filteredResources.length === 1 ? 'item' : 'items'}
                 </span>
@@ -594,44 +630,47 @@ function DirectoryApp() {
               )}
             </div>
 
+            {/* Loading Skeleton */}
             {loading && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+              <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
                 {Array.from({ length: 6 }).map((_, index) => (
                   <div
                     key={index}
-                    className="h-[236px] bg-card border border-hairline rounded-xl p-5 animate-pulse"
+                    className="h-44 bg-card border border-hairline rounded-[6px] p-5 animate-pulse"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-raised" />
+                      <div className="w-8 h-8 rounded-[4px] bg-raised" />
                       <div className="space-y-2 flex-1">
-                        <div className="h-4 w-32 bg-raised rounded" />
-                        <div className="h-3 w-24 bg-raised/70 rounded" />
+                        <div className="h-4 w-32 bg-raised rounded-[2px]" />
+                        <div className="h-3 w-24 bg-raised/70 rounded-[2px]" />
                       </div>
                     </div>
                     <div className="mt-4 space-y-2">
-                      <div className="h-3 w-full bg-raised/70 rounded" />
-                      <div className="h-3 w-4/5 bg-raised/70 rounded" />
+                      <div className="h-3 w-full bg-raised/70 rounded-[2px]" />
+                      <div className="h-3 w-4/5 bg-raised/70 rounded-[2px]" />
                     </div>
                   </div>
                 ))}
               </div>
             )}
 
+            {/* Load Error */}
             {!loading && loadError && (
-              <div className="bg-card border border-hairline rounded-xl p-8 text-center">
+              <div className="mt-5 bg-card border border-hairline rounded-[6px] p-8 text-center">
                 <p className="text-sm text-danger mb-4">{loadError}</p>
                 <button
                   type="button"
                   onClick={fetchResources}
-                  className="px-4 py-2 text-xs font-medium bg-ink text-card rounded-lg hover:bg-ink-secondary transition-colors cursor-pointer"
+                  className="motion-press h-11 px-4 text-xs font-medium bg-ink text-card rounded-[4px] hover:bg-ink-secondary cursor-pointer"
                 >
                   Try again
                 </button>
               </div>
             )}
 
+            {/* Empty State */}
             {!loading && !loadError && filteredResources.length === 0 && (
-              <div className="bg-card border border-hairline rounded-xl p-10 text-center">
+              <div className="mt-5 bg-card border border-hairline rounded-[6px] p-10 text-center">
                 <p className="text-sm font-medium text-ink mb-1">
                   No matching resources
                 </p>
@@ -646,7 +685,7 @@ function DirectoryApp() {
                       type="button"
                       onClick={handleTriggerAISearch}
                       disabled={aiSearching}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-ink text-card rounded-lg hover:bg-ink-secondary transition-colors cursor-pointer disabled:opacity-50"
+                      className="motion-press inline-flex items-center gap-1.5 h-11 px-4 text-xs font-medium bg-ink text-card rounded-[4px] hover:bg-ink-secondary cursor-pointer disabled:opacity-50"
                     >
                       <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{aiSearching ? 'Searching…' : 'Ask AI'}</span>
@@ -656,7 +695,7 @@ function DirectoryApp() {
                     <button
                       type="button"
                       onClick={resetFilters}
-                      className="px-4 py-2 text-xs font-medium text-ink border border-hairline bg-card rounded-lg hover:border-ink-secondary transition-colors cursor-pointer"
+                      className="motion-press h-11 px-4 text-xs font-medium text-ink border border-hairline-strong bg-card rounded-[4px] hover:bg-raised cursor-pointer"
                     >
                       Reset filters
                     </button>
@@ -665,31 +704,35 @@ function DirectoryApp() {
               </div>
             )}
 
+            {/* 5. Resource Grid or Ruled Table */}
             {!loading &&
               !loadError &&
               filteredResources.length > 0 &&
               (viewMode === 'table' ? (
-                <ResourceTable
-                  items={filteredResources}
-                  isAdmin={isAdmin}
-                  selectedCategory={selectedCategory}
-                  selectedTag={selectedTag}
-                  onTagClick={(tag) =>
-                    setSelectedTag((prev) => (prev === tag ? null : tag))
-                  }
-                  onInspect={(target) => setInspectingItem(target)}
-                  onEdit={(target) => {
-                    setEditingItem(target);
-                    setModalOpen(true);
-                  }}
-                  onDelete={handleDeleteResource}
-                />
+                <div className="mt-4">
+                  <ResourceTable
+                    items={filteredResources}
+                    isAdmin={isAdmin}
+                    selectedCategory={selectedCategory}
+                    selectedTag={selectedTag}
+                    onTagClick={(tag) =>
+                      setSelectedTag((prev) => (prev === tag ? null : tag))
+                    }
+                    onInspect={(target) => setInspectingItem(target)}
+                    onEdit={(target) => {
+                      setEditingItem(target);
+                      setModalOpen(true);
+                    }}
+                    onDelete={handleDeleteResource}
+                  />
+                </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-                  {filteredResources.map((item) => (
+                <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+                  {filteredResources.map((item, idx) => (
                     <ResourceCard
                       key={item.id}
                       item={item}
+                      index={idx}
                       isAdmin={isAdmin}
                       isCategoryHighlighted={
                         selectedCategory !== 'All' &&
@@ -713,6 +756,7 @@ function DirectoryApp() {
         </div>
       </div>
 
+      {/* 6. Detail & Add/Edit Dialogs */}
       <ResourceDetailModal
         item={inspectingItem}
         isAdmin={isAdmin}
