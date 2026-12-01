@@ -1,11 +1,20 @@
-import { LayoutGrid, List, Loader2, Search, Sparkles, X } from 'lucide-react';
+import {
+  ChevronDown,
+  Columns3,
+  LayoutGrid,
+  List,
+  Loader2,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import type { FormEvent, RefObject } from 'react';
 import { CATEGORIES, type ResourceItemType } from '../shared/constants.ts';
 import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
 
 export type PricingFilter = 'All' | 'Free' | 'Freemium' | 'Paid';
 export type TypeFilter = 'all' | ResourceItemType;
-export type ViewMode = 'grid' | 'table';
+export type ViewMode = 'grid' | 'table' | 'index';
 
 const PRICING_FILTERS: PricingFilter[] = ['All', 'Free', 'Freemium', 'Paid'];
 
@@ -30,8 +39,9 @@ interface DirectoryToolbarProps {
 }
 
 /**
- * Editorial ledger search bar with flush attached AI semantic search segment
- * (disabled, loading, and active states) and flat typographic filter row.
+ * Prominent search bar with attached AI semantic search segment and unified
+ * desktop + mobile filters: Category dropdown, Type tabs, Pricing toggles,
+ * and Grid / Table / Index view switcher.
  */
 export function DirectoryToolbar({
   searchInputRef,
@@ -69,20 +79,31 @@ export function DirectoryToolbar({
     { id: 'note', label: 'Notes' },
   ];
 
+  const VIEW_OPTIONS: Array<{
+    id: ViewMode;
+    label: string;
+    title: string;
+    Icon: typeof LayoutGrid;
+  }> = [
+    { id: 'grid', label: 'Grid', title: 'Card Grid', Icon: LayoutGrid },
+    { id: 'table', label: 'Table', title: 'Compact Table', Icon: List },
+    { id: 'index', label: 'Index', title: 'Categorized Index', Icon: Columns3 },
+  ];
+
   const pricingDisabled = typeFilter === 'prompt' || typeFilter === 'note';
-  const mobileCategoryAccent =
+  const activeCategoryAccent =
     selectedCategory !== 'All' ? getCategoryAccent(selectedCategory) : null;
 
   return (
-    <div className="space-y-3.5">
-      {/* Primary architectural search band with flush right AI trigger */}
+    <div className="space-y-3">
+      {/* Primary search field with inset Ask AI trigger (10px button + 4px pad = 14px outer) */}
       <form
         onSubmit={handleFormSubmit}
-        className="flex items-stretch h-11 bg-card border border-hairline-strong focus-within:border-ink rounded-[4px] overflow-hidden transition-colors"
+        className="flex items-stretch min-h-[44px] p-1 gap-1 bg-card border border-hairline-strong focus-within:border-ink rounded-[14px] transition-colors"
       >
         <div className="relative flex-1 min-w-0 flex items-center">
           <Search
-            className="w-4 h-4 text-ink-muted ml-3.5 shrink-0 pointer-events-none"
+            className="w-4 h-4 text-ink-muted ml-2.5 shrink-0 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -90,9 +111,9 @@ export function DirectoryToolbar({
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Filter index or ask AI…"
+            placeholder="Search or ask AI…"
             aria-label="Search resources"
-            className="w-full h-full pl-2.5 pr-3 bg-transparent focus:outline-none text-sm text-ink placeholder:text-ink-muted"
+            className="w-full h-9 pl-2.5 pr-2 bg-transparent focus:outline-none text-sm text-ink placeholder:text-ink-muted rounded-[10px]"
           />
 
           {hasQuery ? (
@@ -100,14 +121,14 @@ export function DirectoryToolbar({
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Clear search"
-              className="motion-press mr-2 inline-flex items-center justify-center w-6 h-6 text-ink-muted hover:text-ink rounded-[2px] shrink-0 cursor-pointer"
+              className="motion-press pad-icon mr-1 inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[8px] shrink-0 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           ) : (
             <span
               aria-hidden="true"
-              className="hidden sm:inline-block mr-3 text-[11px] font-mono text-ink-muted/70 shrink-0 pointer-events-none select-none"
+              className="hidden sm:inline-block mr-2.5 text-[11px] font-mono text-ink-muted/65 shrink-0 pointer-events-none select-none"
             >
               ⌘K
             </span>
@@ -124,12 +145,12 @@ export function DirectoryToolbar({
                 ? 'Ask AI (type a query first)'
                 : 'Ask AI to search by meaning'
           }
-          className={`motion-press inline-flex items-center gap-1.5 px-3.5 sm:px-4 text-xs font-medium border-l border-hairline whitespace-nowrap shrink-0 ${
+          className={`motion-press pad-btn-sm inline-flex items-center gap-1.5 h-9 text-xs font-medium rounded-[10px] whitespace-nowrap shrink-0 ${
             aiActive
               ? 'bg-ink text-card cursor-pointer'
               : hasQuery && !aiSearching
-                ? 'bg-raised/70 hover:bg-ink text-ink hover:text-card cursor-pointer'
-                : 'bg-canvas/70 text-ink-muted opacity-60 cursor-not-allowed'
+                ? 'bg-raised/85 hover:bg-ink text-ink hover:text-card cursor-pointer'
+                : 'bg-canvas text-ink-muted opacity-65 cursor-not-allowed'
           }`}
         >
           {aiSearching ? (
@@ -146,71 +167,83 @@ export function DirectoryToolbar({
         </button>
       </form>
 
-      {/* Mobile category selector (< lg) */}
-      <div className="lg:hidden">
-        <label htmlFor="mobile-category-select" className="sr-only">
-          Filter by category
-        </label>
-        <select
-          id="mobile-category-select"
-          value={selectedCategory}
-          onChange={(e) => onCategoryChange(e.target.value)}
-          className={`w-full h-11 px-3.5 border focus:border-ink focus:outline-none rounded-[4px] text-sm transition-colors ${
-            mobileCategoryAccent
-              ? mobileCategoryAccent.mobileSelect
-              : 'bg-card border-hairline-strong text-ink'
-          }`}
-        >
-          <option value="All">All Categories ({totalCount})</option>
-          {CATEGORIES.map((category) => (
-            <option key={category} value={category}>
-              {category} ({categoryCounts[category] ?? 0})
-            </option>
-          ))}
-        </select>
-      </div>
+      {/* Unified Filter & View Row (Category Dropdown + Type + Pricing + Grid/Table/Index) */}
+      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 pt-0.5 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 w-full sm:w-auto">
+          {/* Universal Category Dropdown (replaces left sidebar across all views) */}
+          <div className="relative w-full sm:w-auto sm:min-w-[192px]">
+            <label htmlFor="directory-category-select" className="sr-only">
+              Filter by category
+            </label>
+            {activeCategoryAccent && (
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: activeCategoryAccent.hex }}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full"
+              />
+            )}
+            <select
+              id="directory-category-select"
+              value={selectedCategory}
+              onChange={(e) => onCategoryChange(e.target.value)}
+              className={`w-full appearance-none h-10 sm:h-9 ${
+                activeCategoryAccent ? 'pl-7' : 'pl-3.5'
+              } pr-8 border focus:border-ink focus:outline-none rounded-[10px] text-xs transition-colors cursor-pointer ${
+                activeCategoryAccent
+                  ? activeCategoryAccent.mobileSelect
+                  : 'bg-card border-hairline-strong text-ink hover:border-ink/40'
+              }`}
+            >
+              <option value="All">All Categories ({totalCount})</option>
+              {CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {category} ({categoryCounts[category] ?? 0})
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-muted"
+            />
+          </div>
 
-      {/* Quieter separate typographic row (label-only active underlines) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 pt-0.5 text-xs">
-        <div
-          className="flex flex-wrap items-center gap-x-4 gap-y-1.5"
-          role="group"
-          aria-label="Filter by resource type"
-        >
-          {TYPE_TABS.map((tab) => {
-            const active = typeFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onTypeChange(tab.id)}
-                aria-pressed={active}
-                className={`motion-press inline-flex items-baseline gap-1 py-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'text-ink font-semibold'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                <span
-                  className={
+          <span
+            className="hidden sm:inline-block h-3.5 w-px bg-hairline-strong"
+            aria-hidden="true"
+          />
+
+          <div
+            className="flex flex-wrap items-center gap-x-1 gap-y-1"
+            role="group"
+            aria-label="Filter by resource type"
+          >
+            {TYPE_TABS.map((tab) => {
+              const active = typeFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onTypeChange(tab.id)}
+                  aria-pressed={active}
+                  className={`motion-press pad-btn-xs inline-flex items-baseline gap-1 rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'underline decoration-2 underline-offset-[6px] decoration-ink'
-                      : ''
-                  }
+                      ? 'bg-raised/85 text-ink font-semibold'
+                      : 'text-ink-muted hover:text-ink hover:bg-raised/55'
+                  }`}
                 >
-                  {tab.label}
-                </span>
-                <span className="font-mono text-[11px] font-normal tabular-nums text-ink-muted">
-                  {typeCounts[tab.id]}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{tab.label}</span>
+                  <span className="text-[11px] font-normal tabular-nums text-ink-muted">
+                    {typeCounts[tab.id]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-3 gap-y-2 w-full sm:w-auto shrink-0">
           <div
-            className={`flex items-center gap-x-3 transition-opacity ${
+            className={`flex items-center gap-x-1 transition-opacity ${
               pricingDisabled ? 'opacity-40 pointer-events-none' : ''
             }`}
             role="group"
@@ -228,10 +261,10 @@ export function DirectoryToolbar({
                   disabled={pricingDisabled}
                   onClick={() => onPricingChange(option)}
                   aria-pressed={active}
-                  className={`motion-press py-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`motion-press pad-btn-xs rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'text-ink font-semibold underline decoration-2 underline-offset-[6px] decoration-ink'
-                      : `text-ink-muted ${pricingTheme?.filterHover ?? 'hover:text-ink'}`
+                      ? 'bg-raised/85 text-ink font-semibold'
+                      : `text-ink-muted hover:bg-raised/55 ${pricingTheme?.filterHover ?? 'hover:text-ink'}`
                   }`}
                 >
                   {option}
@@ -240,43 +273,34 @@ export function DirectoryToolbar({
             })}
           </div>
 
-          <span className="h-3.5 w-px bg-hairline-strong" aria-hidden="true" />
+          <span className="hidden sm:inline-block h-3.5 w-px bg-hairline-strong" aria-hidden="true" />
 
           <div
-            className="flex items-center gap-x-3 shrink-0"
+            className="flex items-center gap-x-1 p-0.5 bg-raised/55 border border-hairline rounded-[10px] shrink-0"
             role="group"
             aria-label="Layout view"
           >
-            <button
-              type="button"
-              onClick={() => onViewModeChange('grid')}
-              aria-pressed={viewMode === 'grid'}
-              aria-label="Grid view"
-              title="Card Grid"
-              className={`motion-press inline-flex items-center gap-1 py-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                viewMode === 'grid'
-                  ? 'text-ink font-semibold underline decoration-2 underline-offset-[6px] decoration-ink'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Grid</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onViewModeChange('table')}
-              aria-pressed={viewMode === 'table'}
-              aria-label="Table view"
-              title="Compact Table"
-              className={`motion-press inline-flex items-center gap-1 py-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                viewMode === 'table'
-                  ? 'text-ink font-semibold underline decoration-2 underline-offset-[6px] decoration-ink'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Table</span>
-            </button>
+            {VIEW_OPTIONS.map(({ id, label, title, Icon }) => {
+              const active = viewMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onViewModeChange(id)}
+                  aria-pressed={active}
+                  aria-label={`${label} view`}
+                  title={title}
+                  className={`motion-press pad-btn-xs inline-flex items-center gap-1 rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-card text-ink font-semibold shadow-[0_1px_3px_rgba(31,27,22,0.08)]'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

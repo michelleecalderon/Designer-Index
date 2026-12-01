@@ -60,8 +60,8 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-sm bg-card border border-hairline-strong rounded-[8px] p-7">
-        <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted pb-3 mb-4 border-b border-hairline">
+      <div className="w-full max-w-sm bg-card border border-hairline-strong rounded-[24px] p-7">
+        <div className="flex items-center gap-2 text-xs font-medium text-ink-muted pb-3 mb-4 border-b border-hairline">
           <Lock className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Curator Access</span>
         </div>
@@ -77,7 +77,7 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
         {!authLoading && !adminConfigured && !deniedNotice && (
           <div
             role="status"
-            className="mb-5 p-3 rounded-[4px] bg-danger/8 border border-danger/30 text-xs text-danger leading-relaxed"
+            className="mb-5 p-3 rounded-[12px] bg-danger/8 border border-danger/30 text-xs text-danger leading-relaxed"
           >
             Admin access is currently locked because neither ADMIN_UID nor ADMIN_EMAIL is configured on the server.
           </div>
@@ -86,14 +86,14 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
         {deniedNotice && (
           <div
             role="alert"
-            className="mb-5 p-3 rounded-[4px] bg-danger/8 border border-danger/30 text-xs text-danger leading-relaxed"
+            className="mb-5 p-3 rounded-[12px] bg-danger/8 border border-danger/30 text-xs text-danger leading-relaxed"
           >
             {deniedNotice}
           </div>
         )}
 
         {authLoading ? (
-          <div className="h-11 w-full rounded-[6px] bg-raised animate-pulse" />
+          <div className="h-11 w-full rounded-[10px] bg-raised animate-pulse" />
         ) : user && isAdmin ? (
           <div className="space-y-3">
             <p className="text-xs text-ink-secondary">
@@ -102,14 +102,14 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
             <button
               type="button"
               onClick={onNavigateHome}
-              className="motion-press w-full h-11 px-4 text-sm font-medium bg-ink text-card rounded-[6px] hover:bg-ink-secondary cursor-pointer"
+              className="motion-press pad-btn-md w-full min-h-[44px] text-sm font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer"
             >
               Open Curator Archive
             </button>
             <button
               type="button"
               onClick={signOut}
-              className="motion-press w-full h-11 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card rounded-[6px] cursor-pointer"
+              className="motion-press pad-btn-md w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card rounded-[10px] hover:bg-raised/60 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Sign out</span>
@@ -118,7 +118,7 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
         ) : (
           <div className="space-y-3">
             {user && !isAdmin && (
-              <div className="p-3.5 rounded-[6px] bg-raised/70 border border-hairline space-y-2">
+              <div className="p-3.5 rounded-[14px] bg-raised/70 border border-hairline space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
                     Your Firebase UID
@@ -127,7 +127,7 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
                     type="button"
                     onClick={handleCopyUid}
                     aria-live="polite"
-                    className="motion-press inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-card border border-hairline-strong hover:border-ink text-ink rounded-[4px] whitespace-nowrap shrink-0 cursor-pointer"
+                    className="motion-press pad-btn-xs inline-flex items-center gap-1 text-xs font-medium bg-card border border-hairline-strong hover:border-ink text-ink rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {copiedUid ? (
                       <>
@@ -155,7 +155,7 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
               type="button"
               onClick={handleSignIn}
               disabled={submitting}
-              className="motion-press w-full h-11 px-4 text-sm font-medium bg-ink text-card rounded-[6px] hover:bg-ink-secondary disabled:opacity-50 cursor-pointer"
+              className="motion-press pad-btn-md w-full min-h-[44px] text-sm font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary disabled:opacity-50 cursor-pointer"
             >
               {submitting ? 'Signing in…' : 'Continue with Google'}
             </button>
@@ -164,7 +164,7 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
               <button
                 type="button"
                 onClick={signOut}
-                className="motion-press w-full h-11 px-4 text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card rounded-[6px] cursor-pointer"
+                className="motion-press pad-btn-md w-full min-h-[44px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card rounded-[10px] hover:bg-raised/60 cursor-pointer"
               >
                 Sign out of {user.email || user.uid}
               </button>
@@ -173,7 +173,7 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
             <button
               type="button"
               onClick={onNavigateHome}
-              className="motion-press w-full py-2.5 px-4 text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+              className="motion-press pad-btn-sm w-full text-xs font-medium text-ink-muted hover:text-ink rounded-[10px] cursor-pointer"
             >
               Back to Curated Index
             </button>

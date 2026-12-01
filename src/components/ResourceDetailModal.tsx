@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -11,7 +11,12 @@ import {
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
 import { getGoogleFontsBrowseUrl, loadGoogleFonts } from '../utils/fonts.ts';
-import { getHostname, getRepoDisplayLabel, getSafeHref } from '../utils/url.ts';
+import {
+  getFaviconUrl,
+  getHostname,
+  getRepoDisplayLabel,
+  getSafeHref,
+} from '../utils/url.ts';
 
 interface ResourceDetailModalProps {
   item: ResourceItem | null;
@@ -24,9 +29,9 @@ interface ResourceDetailModalProps {
 }
 
 /**
- * Editorial folio reader modal for Prompts, Notes, Font Pairings, Color Palettes,
- * and Reusable Components—placing copy triggers directly on specimen/code plates
- * and keeping header navigation restrained and typographic.
+ * Full resource detail overlay supporting websites/tools, repositories, font pairings,
+ * color palettes, prompts, components, and notes with type-specific primary actions,
+ * Escape/backdrop dismissal, and accessible keyboard focus management.
  */
 export function ResourceDetailModal({
   item,
@@ -39,6 +44,8 @@ export function ResourceDetailModal({
 }: ResourceDetailModalProps) {
   const [copied, setCopied] = useState(false);
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
+  const [faviconFailed, setFaviconFailed] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const fontMeta = item?.meta?.kind === 'font_pairing' ? item.meta : null;
   const paletteMeta = item?.meta?.kind === 'palette' ? item.meta : null;
@@ -47,6 +54,13 @@ export function ResourceDetailModal({
   useEffect(() => {
     setCopied(false);
     setCopiedHex(null);
+    setFaviconFailed(false);
+  }, [item?.id]);
+
+  useEffect(() => {
+    if (item) {
+      closeButtonRef.current?.focus();
+    }
   }, [item?.id]);
 
   useEffect(() => {
@@ -59,6 +73,7 @@ export function ResourceDetailModal({
     if (!item) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
       }
     };
@@ -72,6 +87,7 @@ export function ResourceDetailModal({
   const safeRepoHref = getSafeHref(item.repoUrl);
   const hostname = getHostname(item.url);
   const repoLabel = getRepoDisplayLabel(item.repoUrl);
+  const faviconUrl = getFaviconUrl(item.url);
   const pricingTheme = getPricingTheme(item.pricing);
   const categoryAccent = isCategoryHighlighted
     ? getCategoryAccent(item.category)
@@ -106,7 +122,7 @@ export function ResourceDetailModal({
     setCopiedHex(hex);
     window.setTimeout(() => {
       setCopiedHex((prev) => (prev === hex ? null : prev));
-    }, 1600);
+    }, 1800);
   };
 
   const getTypeLabel = () => {
@@ -116,6 +132,8 @@ export function ResourceDetailModal({
     if (paletteMeta) return 'Color palette';
     if (componentMeta) return `Component · ${componentMeta.framework}`;
     if (item.itemType === 'prompt') return 'Prompt';
+    if (item.itemType === 'repo') return 'Repository';
+    if (item.itemType === 'link') return hostname ? `Website · ${hostname}` : 'Website';
     return 'Note';
   };
 
@@ -129,11 +147,11 @@ export function ResourceDetailModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[86vh] flex flex-col bg-card border border-ink/20 rounded-[6px] overflow-hidden shadow-[0_20px_50px_-18px_rgba(31,27,22,0.28)]">
-        {/* Top Folio Header */}
+      <div className="w-full max-w-2xl max-h-[86vh] flex flex-col bg-card border border-ink/20 rounded-[24px] overflow-hidden shadow-[0_20px_50px_-18px_rgba(31,27,22,0.28)]">
+        {/* Top Overlay Header */}
         <div className="px-6 sm:px-7 pt-6 pb-5 border-b border-hairline flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-ink-muted mb-2">
+            <div className="flex items-center gap-2 text-xs font-medium text-ink-muted mb-1.5">
               <span>{getTypeLabel()}</span>
               {!item.isPublic && (
                 <>
@@ -145,27 +163,35 @@ export function ResourceDetailModal({
                 </>
               )}
             </div>
-            <h2
-              id="resource-detail-title"
-              className="font-display text-2xl sm:text-[26px] font-semibold text-ink leading-tight tracking-[-0.015em]"
-            >
-              {item.title}
-            </h2>
+            <div className="flex items-center gap-3 min-w-0">
+              {(item.itemType === 'link' || item.itemType === 'repo') &&
+                !fontMeta &&
+                !paletteMeta &&
+                !componentMeta && (
+                  <span className="w-6 h-6 rounded-[6px] flex items-center justify-center shrink-0 overflow-hidden">
+                    {faviconUrl && !faviconFailed ? (
+                      <img
+                        src={faviconUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={() => setFaviconFailed(true)}
+                        className="w-5 h-5 object-contain"
+                      />
+                    ) : item.itemType === 'repo' ? (
+                      <Github className="w-4 h-4 text-ink" aria-hidden="true" />
+                    ) : null}
+                  </span>
+                )}
+              <h2
+                id="resource-detail-title"
+                className="font-display text-2xl sm:text-[26px] font-semibold text-ink leading-tight tracking-[-0.015em]"
+              >
+                {item.title}
+              </h2>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 pt-0.5">
-            {safeRepoHref && (
-              <a
-                href={safeRepoHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary hover:text-ink hover:underline underline-offset-4 whitespace-nowrap"
-              >
-                <Github className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Repo</span>
-              </a>
-            )}
-
+          <div className="flex items-center gap-2 shrink-0 pt-0.5">
             {isAdmin && onEdit && (
               <button
                 type="button"
@@ -173,7 +199,7 @@ export function ResourceDetailModal({
                   onClose();
                   onEdit(item);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary hover:text-ink hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                className="motion-press pad-btn-xs inline-flex items-center gap-1 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink hover:bg-raised/75 rounded-[10px] whitespace-nowrap cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Edit</span>
@@ -181,32 +207,42 @@ export function ResourceDetailModal({
             )}
 
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={onClose}
-              aria-label="Close detail view"
-              className="motion-press inline-flex items-center justify-center w-8 h-8 text-ink-muted hover:text-ink rounded-[3px] cursor-pointer"
+              aria-label="Close detail overlay"
+              className="motion-press pad-icon inline-flex items-center justify-center w-9 h-9 text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[10px] cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Scrollable Specimen / Reading Body */}
+        {/* Scrollable Content & Type-Specific Body */}
         <div className="px-6 sm:px-7 py-6 overflow-y-auto space-y-6">
           <p className="text-[15px] text-ink-secondary leading-relaxed max-w-prose">
             {item.description}
           </p>
 
+          {/* Font Pairing Specimen + Notes + Google Fonts Source Link */}
           {fontMeta && (
             <div className="py-5 border-y border-hairline space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                 <span>
-                  Heading: <strong className="font-semibold text-ink">{fontMeta.headingFont}</strong>
-                  <span className="mx-2" aria-hidden="true">·</span>
-                  Body: <strong className="font-semibold text-ink">{fontMeta.bodyFont}</strong>
+                  Heading:{' '}
+                  <strong className="font-semibold text-ink">
+                    {fontMeta.headingFont}
+                  </strong>
+                  <span className="mx-2" aria-hidden="true">
+                    ·
+                  </span>
+                  Body:{' '}
+                  <strong className="font-semibold text-ink">
+                    {fontMeta.bodyFont}
+                  </strong>
                 </span>
                 {fontMeta.aesthetic && (
-                  <span className="font-mono text-[11px]">{fontMeta.aesthetic}</span>
+                  <span className="text-xs text-ink-muted">{fontMeta.aesthetic}</span>
                 )}
               </div>
 
@@ -232,15 +268,21 @@ export function ResourceDetailModal({
                 </p>
               </div>
 
+              {item.content && (
+                <div className="pt-3 border-t border-hairline/70 text-sm text-ink-secondary leading-relaxed whitespace-pre-wrap max-w-prose">
+                  {item.content}
+                </div>
+              )}
+
               <div>
                 <a
-                  href={getGoogleFontsBrowseUrl(
-                    fontMeta.headingFont,
-                    fontMeta.bodyFont
-                  )}
+                  href={
+                    safeHref ??
+                    getGoogleFontsBrowseUrl(fontMeta.headingFont, fontMeta.bodyFont)
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-ink hover:underline underline-offset-4 decoration-ink-muted"
+                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[38px] text-xs font-medium bg-raised/75 border border-hairline-strong hover:border-ink text-ink rounded-[10px]"
                 >
                   <span>Inspect on Google Fonts</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -249,22 +291,35 @@ export function ResourceDetailModal({
             </div>
           )}
 
+          {/* Color Palette Swatches + Click-to-Copy Feedback */}
           {paletteMeta && (
             <div className="py-5 border-y border-hairline space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
-                  Swatches ({paletteMeta.colors.length})
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-xs font-medium text-ink-muted">
+                    Swatches ({paletteMeta.colors.length})
+                  </span>
+                  {copiedHex && (
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className="font-mono text-xs text-ink font-medium"
+                    >
+                      · Copied {copiedHex}
+                    </span>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   onClick={handleCopyContent}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                  className="motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap cursor-pointer"
                   aria-live="polite"
                 >
                   {copied ? (
                     <>
                       <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Copied all</span>
+                      <span>Copied all hexes</span>
                     </>
                   ) : (
                     <>
@@ -276,40 +331,50 @@ export function ResourceDetailModal({
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {paletteMeta.colors.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => handleCopyHex(hex)}
-                    className="motion-press text-left group/swatch cursor-pointer"
-                  >
-                    <div
-                      style={{ backgroundColor: hex }}
-                      className="w-full h-16 rounded-[3px] border border-ink/15"
-                    />
-                    <div className="mt-1.5 flex items-center justify-between gap-1 text-xs font-mono">
-                      <span className="text-ink font-medium">{hex}</span>
-                      <span className="text-ink-muted">
-                        {copiedHex === hex ? 'Copied' : 'Copy'}
-                      </span>
-                    </div>
-                  </button>
-                ))}
+                {paletteMeta.colors.map((hex) => {
+                  const isHexCopied = copiedHex === hex;
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => handleCopyHex(hex)}
+                      aria-label={`Copy swatch color ${hex}`}
+                      className="motion-press text-left group/swatch cursor-pointer p-1.5 -m-1.5 hover:bg-raised/45 rounded-[14px]"
+                    >
+                      <div
+                        style={{ backgroundColor: hex }}
+                        className="w-full h-16 rounded-[8px] border border-ink/15"
+                      />
+                      <div className="mt-1.5 px-0.5 flex items-center justify-between gap-1 text-xs font-mono">
+                        <span className="text-ink font-medium">{hex}</span>
+                        <span
+                          className={
+                            isHexCopied ? 'text-ink font-semibold' : 'text-ink-muted'
+                          }
+                        >
+                          {isHexCopied ? 'Copied!' : 'Copy'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {item.content &&
+          {/* Prompt, Component Code, or Note Full Content */}
+          {!fontMeta &&
+            item.content &&
             (item.itemType === 'prompt' || componentMeta ? (
-              <div className="border-y border-hairline bg-raised/45">
-                <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-hairline">
-                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
-                    {componentMeta ? `${componentMeta.framework} Snippet` : 'Prompt Text'}
+              <div className="border border-hairline rounded-[12px] bg-raised/45 overflow-hidden">
+                <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-hairline">
+                  <span className="text-xs font-medium text-ink-muted">
+                    {componentMeta ? `${componentMeta.framework} Snippet` : 'Full Prompt'}
                   </span>
                   <button
                     type="button"
                     onClick={handleCopyContent}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                    className="motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-card/80 rounded-[8px] whitespace-nowrap cursor-pointer"
                     aria-live="polite"
                   >
                     {copied ? (
@@ -330,21 +395,47 @@ export function ResourceDetailModal({
                 </pre>
               </div>
             ) : (
-              <div className="pt-4 border-t border-hairline text-[15px] text-ink leading-[1.75] whitespace-pre-wrap max-w-prose">
-                {item.content}
+              <div className="pt-4 border-t border-hairline space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-ink-muted">
+                    Notes
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyContent}
+                    className="motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap cursor-pointer"
+                    aria-live="polite"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copy note</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="text-[15px] text-ink leading-[1.75] whitespace-pre-wrap max-w-prose">
+                  {item.content}
+                </div>
               </div>
             ))}
 
+          {/* Primary Type-Specific External Actions */}
           {(safeHref || safeRepoHref) && (
-            <div className="flex flex-wrap items-center gap-5 pt-1">
-              {safeHref && (
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              {safeHref && !fontMeta && (
                 <a
                   href={safeHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:underline underline-offset-4 decoration-ink-muted"
+                  className="motion-press pad-btn-md inline-flex items-center gap-2 min-h-[42px] text-xs font-medium bg-ink text-card hover:bg-ink-secondary rounded-[10px]"
                 >
-                  <span>Open reference: {hostname ?? safeHref}</span>
+                  <span>Visit website</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               )}
@@ -353,10 +444,14 @@ export function ResourceDetailModal({
                   href={safeRepoHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:underline underline-offset-4 decoration-ink-muted"
+                  className={`motion-press pad-btn-md inline-flex items-center gap-2 min-h-[42px] text-xs font-medium rounded-[10px] ${
+                    !safeHref
+                      ? 'bg-ink text-card hover:bg-ink-secondary'
+                      : 'border border-hairline-strong bg-canvas/70 hover:bg-raised hover:border-ink text-ink'
+                  }`}
                 >
                   <Github className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{repoLabel ?? safeRepoHref}</span>
+                  <span>{repoLabel ? `Repository: ${repoLabel}` : 'Open repository'}</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               )}
@@ -364,15 +459,25 @@ export function ResourceDetailModal({
           )}
         </div>
 
-        {/* Unboxed Accession Metadata Strip */}
+        {/* Unboxed Metadata Footer */}
         <div className="px-6 sm:px-7 py-3.5 border-t border-hairline flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span
-              className={
-                categoryAccent ? categoryAccent.cardCategoryText : 'text-ink-secondary'
-              }
-            >
-              {item.category}
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: getCategoryAccent(item.category).hex }}
+                className="w-2 h-2 rounded-full shrink-0"
+              />
+              <span
+                style={{ color: getCategoryAccent(item.category).hex }}
+                className={
+                  categoryAccent
+                    ? 'font-semibold underline decoration-2 underline-offset-4'
+                    : 'font-medium'
+                }
+              >
+                {item.category}
+              </span>
             </span>
 
             {item.pricing && item.pricing !== 'N/A' && (
@@ -418,9 +523,9 @@ export function ResourceDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-[11px] font-mono text-ink-muted hover:text-ink cursor-pointer"
+            className="text-xs text-ink-muted hover:text-ink cursor-pointer py-1"
           >
-            Close [Esc]
+            Close (Esc)
           </button>
         </div>
       </div>

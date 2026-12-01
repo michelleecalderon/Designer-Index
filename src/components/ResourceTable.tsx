@@ -18,14 +18,15 @@ interface ResourceTableProps {
   selectedCategory: string;
   selectedTag?: string | null;
   onTagClick?: (tag: string) => void;
-  onInspect?: (item: ResourceItem) => void;
+  onInspect?: (item: ResourceItem, triggerEl?: HTMLElement | null) => void;
   onEdit?: (item: ResourceItem) => void;
   onDelete?: (id: number) => Promise<void>;
 }
 
 /**
  * Borderless-sided editorial index ledger with crisp horizontal rules,
- * responsive column visibility so actions never clip at 1440px, and mono index numbers.
+ * universal row overlay inspection via click/Enter/Space on entry buttons,
+ * independent Visit/Repo/Copy/Tag/Admin controls, and mono index numbers.
  */
 export function ResourceTable({
   items,
@@ -96,20 +97,20 @@ export function ResourceTable({
     if (item.itemType === 'repo') return 'Repo';
     if (item.itemType === 'prompt') return 'Prompt';
     if (item.itemType === 'note') return 'Note';
-    return 'Link';
+    return 'Website';
   };
 
   return (
     <div className="border-b border-hairline overflow-x-auto">
       <table className="w-full text-left border-collapse table-auto">
         <thead>
-          <tr className="border-b border-hairline font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
-            <th className="py-2.5 pr-3 w-9">#</th>
+          <tr className="border-b border-hairline text-xs font-medium text-ink-muted">
+            <th className="py-2.5 pr-3 w-8">#</th>
             <th className="py-2.5 px-2.5">Entry</th>
             <th className="py-2.5 px-2.5 whitespace-nowrap">Type</th>
             <th className="py-2.5 px-2.5 whitespace-nowrap hidden sm:table-cell">Category</th>
             <th className="py-2.5 px-2.5 whitespace-nowrap hidden md:table-cell">Pricing</th>
-            <th className="py-2.5 px-2.5 hidden xl:table-cell">Tags</th>
+            <th className="py-2.5 px-2.5 hidden lg:table-cell">Tags</th>
             <th className="py-2.5 pl-2.5 text-right whitespace-nowrap">Actions</th>
           </tr>
         </thead>
@@ -117,37 +118,30 @@ export function ResourceTable({
           {items.map((item, idx) => {
             const safeHref = getSafeHref(item.url);
             const safeRepoHref = getSafeHref(item.repoUrl);
-            const primaryHref =
-              item.itemType === 'repo'
-                ? safeRepoHref ?? safeHref
-                : safeHref ?? safeRepoHref;
-            const hostname = getHostname(primaryHref);
+            const hostname = getHostname(safeHref ?? safeRepoHref);
             const isHighlighted =
               selectedCategory !== 'All' && selectedCategory === item.category;
-            const categoryAccent = isHighlighted
-              ? getCategoryAccent(item.category)
-              : null;
-            const canInspect =
-              Boolean(item.meta) ||
-              item.itemType === 'prompt' ||
-              item.itemType === 'note';
-            const rowIndex = String(idx + 1).padStart(2, '0');
+            const itemAccent = getCategoryAccent(item.category);
+            const rowIndex = String(idx + 1);
 
             return (
               <tr
                 key={item.id}
-                onClick={() => {
-                  if (canInspect) onInspect?.(item);
+                onClick={(e) => {
+                  const target = e.target as HTMLElement;
+                  if (target.closest('a, button')) return;
+                  const trigger = e.currentTarget.querySelector<HTMLElement>(
+                    '[data-row-trigger="true"]'
+                  );
+                  onInspect?.(item, trigger ?? e.currentTarget);
                 }}
-                className={`transition-colors ${
-                  canInspect ? 'cursor-pointer hover:bg-raised/45' : 'hover:bg-raised/30'
-                }`}
+                className="transition-colors hover:bg-raised/45 cursor-pointer"
               >
-                <td className="py-3 pr-3 font-mono text-[11px] tabular-nums text-ink-muted align-top">
+                <td className="py-3 pr-3 text-xs tabular-nums text-ink-muted align-top">
                   {rowIndex}
                 </td>
 
-                <td className="py-3 px-2.5 max-w-[260px]">
+                <td className="py-3 px-2.5 max-w-[380px]">
                   <div className="flex items-center gap-2 min-w-0">
                     {!item.isPublic && (
                       <Lock
@@ -155,25 +149,25 @@ export function ResourceTable({
                         aria-label="Private"
                       />
                     )}
-                    {primaryHref && !canInspect ? (
-                      <a
-                        href={primaryHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-display font-semibold text-ink hover:underline underline-offset-4 decoration-ink-muted truncate"
-                      >
-                        <span className="truncate">{item.title}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-ink-muted shrink-0" />
-                      </a>
-                    ) : (
-                      <span className="font-display font-semibold text-ink truncate">
-                        {item.title}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      data-row-trigger="true"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onInspect?.(item, e.currentTarget);
+                      }}
+                      aria-label={`Open details for ${item.title}`}
+                      className="text-left font-display font-semibold text-ink hover:underline underline-offset-4 decoration-ink-muted truncate cursor-pointer rounded-[6px]"
+                    >
+                      {item.title}
+                    </button>
                   </div>
 
                   {item.meta?.kind === 'palette' ? (
-                    <div className="mt-1.5 flex items-center gap-1.5">
+                    <div
+                      className="mt-1.5 flex items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {item.meta.colors.map((hex) => {
                         const key = `${item.id}:${hex}`;
                         return (
@@ -189,7 +183,10 @@ export function ResourceTable({
                         );
                       })}
                       {copiedHexKey?.startsWith(`${item.id}:`) && (
-                        <span className="text-[11px] font-mono text-ink-muted">
+                        <span
+                          aria-live="polite"
+                          className="text-[11px] font-mono text-ink-muted"
+                        >
                           Copied
                         </span>
                       )}
@@ -203,25 +200,38 @@ export function ResourceTable({
                   )}
                 </td>
 
-                <td className="py-3 px-2.5 font-mono text-[11px] uppercase tracking-[0.06em] text-ink-muted whitespace-nowrap">
+                <td className="py-3 px-2.5 text-xs text-ink-muted whitespace-nowrap">
                   {formatTypeLabel(item)}
                 </td>
 
-                <td
-                  className={`py-3 px-2.5 text-xs whitespace-nowrap hidden sm:table-cell ${
-                    categoryAccent
-                      ? categoryAccent.cardCategoryText
-                      : 'text-ink-secondary'
-                  }`}
-                >
-                  {item.category}
+                <td className="py-3 px-2.5 text-xs whitespace-nowrap hidden sm:table-cell">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      style={{ backgroundColor: itemAccent.hex }}
+                      className="w-2 h-2 rounded-full shrink-0"
+                    />
+                    <span
+                      style={{ color: itemAccent.hex }}
+                      className={
+                        isHighlighted
+                          ? 'font-semibold underline decoration-2 underline-offset-4'
+                          : 'font-medium'
+                      }
+                    >
+                      {item.category}
+                    </span>
+                  </span>
                 </td>
 
-                <td className="py-3 px-2.5 text-xs text-ink-muted whitespace-nowrap font-mono tabular-nums hidden md:table-cell">
+                <td className="py-3 px-2.5 text-xs text-ink-muted whitespace-nowrap hidden md:table-cell">
                   {item.pricing}
                 </td>
 
-                <td className="py-3 px-2.5 text-xs text-ink-muted max-w-[170px] hidden xl:table-cell">
+                <td
+                  className="py-3 px-2.5 text-xs text-ink-muted max-w-[180px] hidden lg:table-cell"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                     {item.tags.map((tag) => {
                       const active = selectedTag === tag;
@@ -233,7 +243,7 @@ export function ResourceTable({
                             e.stopPropagation();
                             onTagClick(tag);
                           }}
-                          className={`hover:text-ink cursor-pointer shrink-0 ${
+                          className={`hover:text-ink cursor-pointer shrink-0 rounded-[4px] ${
                             active ? 'text-ink font-medium underline underline-offset-4' : ''
                           }`}
                         >
@@ -252,7 +262,7 @@ export function ResourceTable({
                   className="py-3 pl-2.5 text-right whitespace-nowrap"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="inline-flex items-center justify-end gap-2.5 text-xs">
+                  <div className="inline-flex items-center justify-end gap-1.5 text-xs">
                     {safeRepoHref && (
                       <a
                         href={safeRepoHref}
@@ -260,39 +270,42 @@ export function ResourceTable({
                         rel="noopener noreferrer"
                         aria-label={`Open GitHub repo for ${item.title}`}
                         title="Open GitHub repository"
-                        className="text-ink-muted hover:text-ink transition-colors"
+                        className="motion-press pad-icon text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[8px]"
                       >
                         <Github className="w-3.5 h-3.5" aria-hidden="true" />
                       </a>
                     )}
 
-                    {item.content && (
-                      <button
-                        type="button"
-                        onClick={(e) => handleCopyContent(e, item)}
-                        aria-label={`Copy content for ${item.title}`}
-                        className="inline-flex items-center gap-1 font-medium text-ink hover:underline underline-offset-4 cursor-pointer"
+                    {safeHref && (item.itemType === 'link' || item.itemType === 'repo') && (
+                      <a
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Visit ${item.title} website`}
+                        className="motion-press pad-btn-xs inline-flex items-center gap-0.5 font-medium text-ink hover:bg-raised/80 rounded-[8px] whitespace-nowrap"
                       >
-                        {copiedId === item.id ? (
-                          <Check className="w-3 h-3" aria-hidden="true" />
-                        ) : (
-                          <Copy className="w-3 h-3" aria-hidden="true" />
-                        )}
-                        <span>{copiedId === item.id ? 'Copied' : 'Copy'}</span>
-                      </button>
+                        <span>Visit</span>
+                        <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
+                      </a>
                     )}
 
-                    {canInspect && (
-                      <button
-                        type="button"
-                        onClick={() => onInspect?.(item)}
-                        aria-label={`Inspect ${item.title}`}
-                        className="inline-flex items-center gap-0.5 text-ink-secondary hover:text-ink hover:underline underline-offset-4 cursor-pointer"
-                      >
-                        <span>View</span>
-                        <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                    )}
+                    {item.content &&
+                      (item.itemType === 'prompt' ||
+                        item.meta?.kind === 'component') && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleCopyContent(e, item)}
+                          aria-label={`Copy content for ${item.title}`}
+                          className="motion-press pad-btn-xs inline-flex items-center gap-1 font-medium text-ink hover:bg-raised/80 rounded-[8px] cursor-pointer"
+                        >
+                          {copiedId === item.id ? (
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>{copiedId === item.id ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      )}
 
                     {isAdmin &&
                       (confirmDeleteId === item.id ? (
@@ -301,14 +314,14 @@ export function ResourceTable({
                             type="button"
                             onClick={(e) => handleConfirmDelete(e, item.id)}
                             disabled={deletingId === item.id}
-                            className="text-xs font-medium text-danger hover:underline cursor-pointer"
+                            className="pad-btn-xs text-xs font-medium text-danger hover:underline rounded-[6px] cursor-pointer"
                           >
                             {deletingId === item.id ? '…' : 'Confirm'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="text-xs text-ink-muted hover:text-ink cursor-pointer"
+                            className="pad-btn-xs text-xs text-ink-muted hover:text-ink rounded-[6px] cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -319,7 +332,7 @@ export function ResourceTable({
                             type="button"
                             onClick={() => onEdit?.(item)}
                             aria-label={`Edit ${item.title}`}
-                            className="p-1 text-ink-muted hover:text-ink cursor-pointer"
+                            className="pad-icon text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[8px] cursor-pointer"
                           >
                             <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
@@ -327,7 +340,7 @@ export function ResourceTable({
                             type="button"
                             onClick={() => setConfirmDeleteId(item.id)}
                             aria-label={`Delete ${item.title}`}
-                            className="p-1 text-ink-muted hover:text-danger cursor-pointer"
+                            className="pad-icon text-ink-muted hover:text-danger hover:bg-danger/10 rounded-[8px] cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>

@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, Plus, Sparkles, X } from 'lucide-react';
-import { CategorySidebar } from './components/CategorySidebar.tsx';
 import {
   DirectoryToolbar,
   type PricingFilter,
@@ -14,6 +13,7 @@ import {
 } from './components/DirectoryToolbar.tsx';
 import { LoginView } from './components/LoginView.tsx';
 import { ResourceCard } from './components/ResourceCard.tsx';
+import { ResourceCategoryGrid } from './components/ResourceCategoryGrid.tsx';
 import { ResourceDetailModal } from './components/ResourceDetailModal.tsx';
 import {
   ResourceModal,
@@ -22,14 +22,18 @@ import {
 } from './components/ResourceModal.tsx';
 import { ResourceTable } from './components/ResourceTable.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
-import {
-  CATEGORIES,
-  type ResourceItem,
-  type ResourceMeta,
-} from './shared/constants.ts';
+import type { ResourceItem, ResourceMeta } from './shared/constants.ts';
 import { normalizeTags } from './shared/tags.ts';
 import { getCategoryAccent } from './shared/theme.ts';
 import { sanitizeResourceMeta } from './shared/validation.ts';
+
+function parseInitialViewMode(): ViewMode {
+  const param = new URLSearchParams(window.location.search).get('view');
+  if (param === 'table' || param === 'index' || param === 'grid') {
+    return param;
+  }
+  return 'grid';
+}
 
 function DirectoryApp() {
   const { isAdmin, authLoading, getToken, signOut } = useAuth();
@@ -44,7 +48,7 @@ function DirectoryApp() {
   const [pricingFilter, setPricingFilter] = useState<PricingFilter>('All');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [viewMode, setViewMode] = useState<ViewMode>(parseInitialViewMode);
 
   // Grounded AI semantic search state (triggered on Enter or "Ask AI")
   const [aiMatchedIds, setAiMatchedIds] = useState<number[] | null>(null);
@@ -57,9 +61,45 @@ function DirectoryApp() {
   const [inspectingItem, setInspectingItem] = useState<ResourceItem | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const inspectTriggerRef = useRef<HTMLElement | null>(null);
+
+  const openInspectOverlay = useCallback(
+    (item: ResourceItem, triggerEl?: HTMLElement | null) => {
+      inspectTriggerRef.current =
+        triggerEl ?? (document.activeElement as HTMLElement | null);
+      setInspectingItem(item);
+    },
+    []
+  );
+
+  const closeInspectOverlay = useCallback((restoreFocus = true) => {
+    setInspectingItem(null);
+    if (restoreFocus) {
+      const target = inspectTriggerRef.current;
+      window.requestAnimationFrame(() => {
+        if (target && target.isConnected) {
+          target.focus();
+        }
+      });
+    }
+  }, []);
+
+  const handleViewModeChange = useCallback((nextView: ViewMode) => {
+    setViewMode(nextView);
+    const url = new URL(window.location.href);
+    if (nextView === 'grid') {
+      url.searchParams.delete('view');
+    } else {
+      url.searchParams.set('view', nextView);
+    }
+    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+  }, []);
 
   useEffect(() => {
-    const handlePopState = () => setPathname(window.location.pathname);
+    const handlePopState = () => {
+      setPathname(window.location.pathname);
+      setViewMode(parseInitialViewMode());
+    };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
@@ -438,33 +478,22 @@ function DirectoryApp() {
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <div className="archive-shell pb-16">
-        {/* 1. Masthead */}
-        <header className="py-5 border-b border-hairline flex items-start sm:items-center justify-between gap-4">
-          <div className="flex flex-col sm:flex-row sm:items-baseline gap-x-3 gap-y-0.5 min-w-0">
-            <a
-              href="/"
-              onClick={(e) => {
-                e.preventDefault();
-                resetFilters();
-                navigate('/');
-              }}
-              className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-ink whitespace-nowrap shrink-0 rounded-[2px]"
-            >
-              Curated Index
-            </a>
-            <span
-              className="hidden sm:inline-block text-ink-muted/50 select-none"
-              aria-hidden="true"
-            >
-              /
-            </span>
-            <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-ink-muted whitespace-nowrap">
-              Personal design archive
-            </span>
-          </div>
+        {/* 1. Compact Masthead */}
+        <header className="py-4 border-b border-hairline flex items-center justify-between gap-4">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              resetFilters();
+              navigate('/');
+            }}
+            className="font-display text-lg sm:text-xl font-semibold tracking-tight text-ink whitespace-nowrap shrink-0 rounded-[2px]"
+          >
+            Curated Index
+          </a>
 
-          <div className="flex items-center gap-3 shrink-0 pt-1 sm:pt-0">
-            <span className="font-mono text-xs tabular-nums text-ink-muted whitespace-nowrap">
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-xs tabular-nums text-ink-muted whitespace-nowrap">
               {loading
                 ? 'Loading…'
                 : `${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}`}
@@ -478,7 +507,7 @@ function DirectoryApp() {
                     setEditingItem(null);
                     setModalOpen(true);
                   }}
-                  className="motion-press inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium bg-ink text-card rounded-[4px] hover:bg-ink-secondary whitespace-nowrap shrink-0 cursor-pointer"
+                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Add Resource</span>
@@ -486,7 +515,7 @@ function DirectoryApp() {
                 <button
                   type="button"
                   onClick={signOut}
-                  className="motion-press inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card rounded-[4px] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Sign out</span>
@@ -496,72 +525,40 @@ function DirectoryApp() {
           </div>
         </header>
 
-        {/* 2. Text-led Editorial Heading */}
-        <section
-          aria-labelledby="editorial-heading"
-          className="pt-[clamp(2rem,4vw,3.5rem)] pb-[clamp(2rem,4vw,3.5rem)] border-b border-hairline flex flex-col lg:flex-row lg:items-end justify-between gap-6"
-        >
-          <div className="max-w-3xl">
-            <h1
-              id="editorial-heading"
-              className="font-display text-[clamp(2.25rem,4.5vw,3.75rem)] font-semibold tracking-[-0.025em] leading-[1.04] text-ink"
-            >
-              Useful things, kept close.
-            </h1>
-            <p className="mt-3.5 max-w-[54ch] text-[15px] sm:text-base text-ink-secondary leading-relaxed">
-              A working index of design tools, type, AI utilities, prompts, and references for the next project.
-            </p>
-          </div>
-
-          <div className="hidden lg:flex items-center gap-5 font-mono text-[11px] uppercase tracking-[0.1em] text-ink-muted tabular-nums shrink-0 pb-1">
-            <span>{CATEGORIES.length} Categories</span>
-            <span aria-hidden="true">·</span>
-            <span>{loading ? '—' : `${resources.length} Indexed`}</span>
-          </div>
-        </section>
-
-        {/* 3. Archive Body: Desktop Category Rail + Main Results */}
-        <div className="archive-section-gap flex flex-col lg:flex-row gap-8 lg:gap-10">
-          <CategorySidebar
+        {/* 2. Full-Width Directory Body directly below masthead */}
+        <main className="mt-6 sm:mt-7 min-w-0">
+          {/* 3. Primary Search + Category Dropdown + Type/Pricing/View Row */}
+          <DirectoryToolbar
+            searchInputRef={searchInputRef}
+            searchQuery={searchQuery}
+            onSearchChange={handleSearchChange}
+            onTriggerAISearch={handleTriggerAISearch}
+            aiSearching={aiSearching}
+            aiActive={aiMatchedIds !== null}
+            typeFilter={typeFilter}
+            onTypeChange={handleTypeChange}
+            typeCounts={typeCounts}
+            pricingFilter={pricingFilter}
+            onPricingChange={setPricingFilter}
+            viewMode={viewMode}
+            onViewModeChange={handleViewModeChange}
             selectedCategory={selectedCategory}
-            onSelectCategory={setSelectedCategory}
+            onCategoryChange={setSelectedCategory}
             categoryCounts={categoryCounts}
             totalCount={resources.length}
           />
-
-          <main className="flex-1 min-w-0">
-            {/* 4. Primary Search + Quieter Filter Row */}
-            <DirectoryToolbar
-              searchInputRef={searchInputRef}
-              searchQuery={searchQuery}
-              onSearchChange={handleSearchChange}
-              onTriggerAISearch={handleTriggerAISearch}
-              aiSearching={aiSearching}
-              aiActive={aiMatchedIds !== null}
-              typeFilter={typeFilter}
-              onTypeChange={handleTypeChange}
-              typeCounts={typeCounts}
-              pricingFilter={pricingFilter}
-              onPricingChange={setPricingFilter}
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              selectedCategory={selectedCategory}
-              onCategoryChange={setSelectedCategory}
-              categoryCounts={categoryCounts}
-              totalCount={resources.length}
-            />
 
             {/* Grounded AI Search Error or Active Summary */}
             {aiError && (
               <div
                 role="alert"
-                className="mt-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-[4px] bg-danger/8 border border-danger/30 text-xs text-danger"
+                className="mt-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-danger/8 border border-danger/30 text-xs text-danger"
               >
                 <span>{aiError}</span>
                 <button
                   type="button"
                   onClick={() => setAiError(null)}
-                  className="p-1 text-danger hover:text-ink cursor-pointer"
+                  className="pad-icon text-danger hover:text-ink rounded-[8px] cursor-pointer"
                   aria-label="Dismiss AI search error"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -570,7 +567,7 @@ function DirectoryApp() {
             )}
 
             {aiMatchedIds !== null && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[4px] bg-card border border-hairline-strong text-xs text-ink-secondary">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-card border border-hairline-strong text-xs text-ink-secondary">
                 <div className="flex items-center gap-2 min-w-0">
                   <Sparkles className="w-3.5 h-3.5 text-ink shrink-0" aria-hidden="true" />
                   <span className="truncate">
@@ -580,24 +577,33 @@ function DirectoryApp() {
                 <button
                   type="button"
                   onClick={clearAISearch}
-                  className="text-xs font-medium text-ink hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="pad-btn-xs text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Exit AI search
                 </button>
               </div>
             )}
 
-            {/* Ruled Results Summary Bar */}
-            <div className="mt-6 pb-3 border-b border-hairline flex flex-wrap items-center justify-between gap-4">
+            {/* Quiet Results Bar (shown cleanly when filtered or to indicate current scope) */}
+            <div className="mt-5 pb-2.5 border-b border-hairline flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
-                <span
-                  className={
-                    selectedCategory === 'All'
-                      ? 'font-mono uppercase tracking-[0.08em] text-[11px] text-ink-secondary'
-                      : getCategoryAccent(selectedCategory).cardCategoryText
-                  }
-                >
-                  {selectedCategory === 'All' ? 'All Categories' : selectedCategory}
+                <span className="inline-flex items-center gap-1.5">
+                  {selectedCategory !== 'All' && (
+                    <span
+                      aria-hidden="true"
+                      style={{ backgroundColor: getCategoryAccent(selectedCategory).hex }}
+                      className="w-2 h-2 rounded-full shrink-0"
+                    />
+                  )}
+                  <span
+                    className={
+                      selectedCategory === 'All'
+                        ? 'font-medium text-ink-secondary'
+                        : getCategoryAccent(selectedCategory).cardCategoryText
+                    }
+                  >
+                    {selectedCategory === 'All' ? 'All Categories' : selectedCategory}
+                  </span>
                 </span>
                 {selectedTag && (
                   <>
@@ -613,7 +619,7 @@ function DirectoryApp() {
                   </>
                 )}
                 <span aria-hidden="true">·</span>
-                <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                <span className="tabular-nums text-ink-muted">
                   {filteredResources.length}{' '}
                   {filteredResources.length === 1 ? 'item' : 'items'}
                 </span>
@@ -630,24 +636,22 @@ function DirectoryApp() {
               )}
             </div>
 
-            {/* Loading Skeleton */}
+            {/* Loading Skeleton (Uniform 2-column 24px Cards / 8px inner previews) */}
             {loading && (
-              <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+              <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 auto-rows-fr">
                 {Array.from({ length: 6 }).map((_, index) => (
                   <div
                     key={index}
-                    className="h-44 bg-card border border-hairline rounded-[6px] p-5 animate-pulse"
+                    className="h-[212px] bg-card border border-hairline rounded-[24px] p-4 animate-pulse flex flex-col justify-between"
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-[4px] bg-raised" />
-                      <div className="space-y-2 flex-1">
-                        <div className="h-4 w-32 bg-raised rounded-[2px]" />
-                        <div className="h-3 w-24 bg-raised/70 rounded-[2px]" />
-                      </div>
+                    <div className="space-y-2.5">
+                      <div className="h-4 w-44 bg-raised rounded-[6px]" />
+                      <div className="h-3.5 w-3/4 bg-raised/75 rounded-[6px]" />
                     </div>
-                    <div className="mt-4 space-y-2">
-                      <div className="h-3 w-full bg-raised/70 rounded-[2px]" />
-                      <div className="h-3 w-4/5 bg-raised/70 rounded-[2px]" />
+                    <div className="h-14 bg-raised/50 rounded-[8px]" />
+                    <div className="pt-2 border-t border-hairline flex items-center justify-between">
+                      <div className="h-3 w-28 bg-raised/80 rounded-[6px]" />
+                      <div className="h-3 w-16 bg-raised/60 rounded-[6px]" />
                     </div>
                   </div>
                 ))}
@@ -656,12 +660,12 @@ function DirectoryApp() {
 
             {/* Load Error */}
             {!loading && loadError && (
-              <div className="mt-5 bg-card border border-hairline rounded-[6px] p-8 text-center">
+              <div className="mt-5 bg-card border border-hairline rounded-[24px] p-8 text-center">
                 <p className="text-sm text-danger mb-4">{loadError}</p>
                 <button
                   type="button"
                   onClick={fetchResources}
-                  className="motion-press h-11 px-4 text-xs font-medium bg-ink text-card rounded-[4px] hover:bg-ink-secondary cursor-pointer"
+                  className="motion-press pad-btn-md min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer"
                 >
                   Try again
                 </button>
@@ -670,7 +674,7 @@ function DirectoryApp() {
 
             {/* Empty State */}
             {!loading && !loadError && filteredResources.length === 0 && (
-              <div className="mt-5 bg-card border border-hairline rounded-[6px] p-10 text-center">
+              <div className="mt-5 bg-card border border-hairline rounded-[24px] p-10 text-center">
                 <p className="text-sm font-medium text-ink mb-1">
                   No matching resources
                 </p>
@@ -685,7 +689,7 @@ function DirectoryApp() {
                       type="button"
                       onClick={handleTriggerAISearch}
                       disabled={aiSearching}
-                      className="motion-press inline-flex items-center gap-1.5 h-11 px-4 text-xs font-medium bg-ink text-card rounded-[4px] hover:bg-ink-secondary cursor-pointer disabled:opacity-50"
+                      className="motion-press pad-btn-md inline-flex items-center gap-1.5 min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer disabled:opacity-50"
                     >
                       <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{aiSearching ? 'Searching…' : 'Ask AI'}</span>
@@ -695,7 +699,7 @@ function DirectoryApp() {
                     <button
                       type="button"
                       onClick={resetFilters}
-                      className="motion-press h-11 px-4 text-xs font-medium text-ink border border-hairline-strong bg-card rounded-[4px] hover:bg-raised cursor-pointer"
+                      className="motion-press pad-btn-md min-h-[42px] text-xs font-medium text-ink border border-hairline-strong bg-card rounded-[10px] hover:bg-raised cursor-pointer"
                     >
                       Reset filters
                     </button>
@@ -704,7 +708,7 @@ function DirectoryApp() {
               </div>
             )}
 
-            {/* 5. Resource Grid or Ruled Table */}
+            {/* Active Directory View: Grid (2-col), Table, or Index */}
             {!loading &&
               !loadError &&
               filteredResources.length > 0 &&
@@ -718,7 +722,7 @@ function DirectoryApp() {
                     onTagClick={(tag) =>
                       setSelectedTag((prev) => (prev === tag ? null : tag))
                     }
-                    onInspect={(target) => setInspectingItem(target)}
+                    onInspect={openInspectOverlay}
                     onEdit={(target) => {
                       setEditingItem(target);
                       setModalOpen(true);
@@ -726,13 +730,19 @@ function DirectoryApp() {
                     onDelete={handleDeleteResource}
                   />
                 </div>
+              ) : viewMode === 'index' ? (
+                <div className="mt-5">
+                  <ResourceCategoryGrid
+                    items={filteredResources}
+                    onInspect={openInspectOverlay}
+                  />
+                </div>
               ) : (
-                <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-                  {filteredResources.map((item, idx) => (
+                <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 auto-rows-fr">
+                  {filteredResources.map((item) => (
                     <ResourceCard
                       key={item.id}
                       item={item}
-                      index={idx}
                       isAdmin={isAdmin}
                       isCategoryHighlighted={
                         selectedCategory !== 'All' &&
@@ -742,7 +752,7 @@ function DirectoryApp() {
                       onTagClick={(tag) =>
                         setSelectedTag((prev) => (prev === tag ? null : tag))
                       }
-                      onInspect={(target) => setInspectingItem(target)}
+                      onInspect={openInspectOverlay}
                       onEdit={(target) => {
                         setEditingItem(target);
                         setModalOpen(true);
@@ -752,11 +762,10 @@ function DirectoryApp() {
                   ))}
                 </div>
               ))}
-          </main>
-        </div>
+        </main>
       </div>
 
-      {/* 6. Detail & Add/Edit Dialogs */}
+      {/* 6. Detail Overlay & Add/Edit Dialog */}
       <ResourceDetailModal
         item={inspectingItem}
         isAdmin={isAdmin}
@@ -766,11 +775,12 @@ function DirectoryApp() {
           selectedCategory === inspectingItem?.category
         }
         selectedTag={selectedTag}
-        onClose={() => setInspectingItem(null)}
+        onClose={() => closeInspectOverlay(true)}
         onTagClick={(tag) =>
           setSelectedTag((prev) => (prev === tag ? null : tag))
         }
         onEdit={(target) => {
+          closeInspectOverlay(false);
           setEditingItem(target);
           setModalOpen(true);
         }}
