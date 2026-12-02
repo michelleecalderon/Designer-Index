@@ -252,4 +252,92 @@ describe('Admin authorization HTTP routes', () => {
       assert.equal(sessionBody.uid, 'uid-curator');
     });
   });
+
+  it('serves /api/health, iframe-safe security headers, and JSON 400 on malformed JSON', async () => {
+    let dbHealthy = true;
+    let classifyAllowed = true;
+    const safeguardApp = createApiApp({
+      verifyIdToken: async (token) => {
+        if (token === 'admin-token') {
+          return fakeToken({
+            uid: 'uid-curator',
+            email: 'curator@example.com',
+            email_verified: true,
+          });
+        }
+        throw new Error('Invalid token');
+      },
+      checkDatabaseHealth: async () => dbHealthy,
+      checkAndRecordSearchRateLimit: async () => classifyAllowed,
+      getPublicResources: async () => [],
+      getAllResourcesForAdmin: async () => [],
+      getExistingTagVocabulary: async () => [],
+    });
+
+    const safeguardServer = http.createServer(safeguardApp);
+    await new Promise<void>((resolve) => {
+      safeguardServer.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = safeguardServer.address() as { port: number };
+    const url = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      const okHealthRes = await fetch(`${url}/api/health`);
+      assert.equal(okHealthRes.status, 200);
+      assert.equal(
+        okHealthRes.headers.get('x-content-type-options'),
+        'nosniff'
+      );
+      assert.equal(okHealthRes.headers.get('x-powered-by'), null);
+      assert.equal(okHealthRes.headers.get('x-frame-options'), null);
+      assert.equal(
+        okHealthRes.headers.get('cross-origin-opener-policy'),
+        'same-origin-allow-popups'
+      );
+      const okHealthBody = (await okHealthRes.json()) as {
+        ok: boolean;
+        db: string;
+      };
+      assert.equal(okHealthBody.ok, true);
+      assert.equal(okHealthBody.db, 'ok');
+
+      dbHealthy = false;
+      const downHealthRes = await fetch(`${url}/api/health`);
+      assert.equal(downHealthRes.status, 503);
+      const downHealthBody = (await downHealthRes.json()) as {
+        ok: boolean;
+        db: string;
+      };
+      assert.equal(downHealthBody.ok, false);
+      assert.equal(downHealthBody.db, 'unavailable');
+
+      const malformedRes = await fetch(`${url}/api/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{not-valid-json',
+      });
+      assert.equal(malformedRes.status, 400);
+      const malformedBody = (await malformedRes.json()) as { error: string };
+      assert.equal(malformedBody.error, 'Invalid JSON request body.');
+
+      await withEnv({ ADMIN_UID: 'uid-curator' }, async () => {
+        classifyAllowed = false;
+        const rateRes = await fetch(`${url}/api/classify`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer admin-token',
+          },
+          body: JSON.stringify({ input: 'https://example.com' }),
+        });
+        assert.equal(rateRes.status, 429);
+        const rateBody = (await rateRes.json()) as { error: string };
+        assert.ok(rateBody.error.toLowerCase().includes('too many'));
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        safeguardServer.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+  });
 });

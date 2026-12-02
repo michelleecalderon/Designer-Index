@@ -4,8 +4,12 @@ import type { AISearchResult } from '../lib/ai-search.ts';
 import { db } from './index.ts';
 import { aiSearchCache, searchRateLimits } from './schema.ts';
 
-function hashIpKey(ip: string): string {
-  return crypto.createHash('sha256').update(ip.trim() || 'unknown').digest('hex').slice(0, 32);
+function hashIpKey(scope: string, ip: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${scope}:${ip.trim() || 'unknown'}`)
+    .digest('hex')
+    .slice(0, 32);
 }
 
 /**
@@ -15,9 +19,10 @@ function hashIpKey(ip: string): string {
 export async function checkAndRecordSearchRateLimit(
   ip: string,
   maxHits = 12,
-  windowMs = 60_000
+  windowMs = 60_000,
+  scope = 'search'
 ): Promise<boolean> {
-  const ipKey = hashIpKey(ip);
+  const ipKey = hashIpKey(scope, ip);
   const windowSeconds = Math.max(1, Math.floor(windowMs / 1000));
 
   try {

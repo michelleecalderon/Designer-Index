@@ -1,5 +1,4 @@
 import {
-  ChevronDown,
   Columns3,
   LayoutGrid,
   List,
@@ -8,9 +7,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type { FormEvent, RefObject } from 'react';
+import { useMemo, type FormEvent, type RefObject } from 'react';
 import { CATEGORIES, type ResourceItemType } from '../shared/constants.ts';
 import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
+import { StyledSelect, type StyledSelectOption } from './StyledSelect.tsx';
 
 export type PricingFilter = 'All' | 'Free' | 'Freemium' | 'Paid';
 export type TypeFilter = 'all' | ResourceItemType;
@@ -39,8 +39,8 @@ interface DirectoryToolbarProps {
 }
 
 /**
- * Prominent search bar with attached AI semantic search segment and unified
- * desktop + mobile filters: Category dropdown, Type tabs, Pricing toggles,
+ * Compact translucent search bar with attached AI semantic search segment and unified
+ * desktop + mobile filters: StyledSelect Category menu, Type tabs, Pricing toggles,
  * and Grid / Table / Index view switcher.
  */
 export function DirectoryToolbar({
@@ -94,16 +94,33 @@ export function DirectoryToolbar({
   const activeCategoryAccent =
     selectedCategory !== 'All' ? getCategoryAccent(selectedCategory) : null;
 
+  const categoryOptions = useMemo<StyledSelectOption[]>(
+    () => [
+      {
+        value: 'All',
+        label: 'All Categories',
+        metaText: String(totalCount),
+      },
+      ...CATEGORIES.map((category) => ({
+        value: category,
+        label: category,
+        metaText: String(categoryCounts[category] ?? 0),
+        dotColor: getCategoryAccent(category).hex,
+      })),
+    ],
+    [categoryCounts, totalCount]
+  );
+
   return (
     <div className="space-y-3">
-      {/* Primary search field with inset Ask AI trigger (10px button + 4px pad = 14px outer) */}
+      {/* Compact translucent search bar (9px inner + 3px pad = 12px outer) */}
       <form
         onSubmit={handleFormSubmit}
-        className="flex items-stretch min-h-[44px] p-1 gap-1 bg-card border border-hairline-strong focus-within:border-ink rounded-[14px] transition-colors"
+        className="flex items-center h-9 p-[3px] gap-1 bg-ink/[0.065] hover:bg-ink/[0.08] focus-within:bg-ink/[0.095] backdrop-blur-md border border-ink/[0.09] focus-within:border-ink/35 rounded-[12px] transition-colors"
       >
-        <div className="relative flex-1 min-w-0 flex items-center">
+        <div className="relative flex-1 min-w-0 h-full flex items-center">
           <Search
-            className="w-4 h-4 text-ink-muted ml-2.5 shrink-0 pointer-events-none"
+            className="w-3.5 h-3.5 text-ink-muted ml-2.5 shrink-0 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -113,7 +130,7 @@ export function DirectoryToolbar({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search or ask AI…"
             aria-label="Search resources"
-            className="w-full h-9 pl-2.5 pr-2 bg-transparent focus:outline-none text-sm text-ink placeholder:text-ink-muted rounded-[10px]"
+            className="w-full h-full pl-2 pr-2 bg-transparent focus:outline-none text-[13.5px] text-ink placeholder:text-ink-muted rounded-[9px]"
           />
 
           {hasQuery ? (
@@ -121,14 +138,14 @@ export function DirectoryToolbar({
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Clear search"
-              className="motion-press pad-icon mr-1 inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[8px] shrink-0 cursor-pointer"
+              className="motion-press pad-icon mr-1 inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-ink/[0.08] rounded-[7px] shrink-0 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           ) : (
             <span
               aria-hidden="true"
-              className="hidden sm:inline-block mr-2.5 text-[11px] font-mono text-ink-muted/65 shrink-0 pointer-events-none select-none"
+              className="hidden sm:inline-block mr-2 text-[11px] font-mono text-ink-muted/70 shrink-0 pointer-events-none select-none"
             >
               ⌘K
             </span>
@@ -145,12 +162,12 @@ export function DirectoryToolbar({
                 ? 'Ask AI (type a query first)'
                 : 'Ask AI to search by meaning'
           }
-          className={`motion-press pad-btn-sm inline-flex items-center gap-1.5 h-9 text-xs font-medium rounded-[10px] whitespace-nowrap shrink-0 ${
+          className={`motion-press px-2.5 h-full inline-flex items-center gap-1.5 text-xs font-medium rounded-[9px] whitespace-nowrap shrink-0 ${
             aiActive
               ? 'bg-ink text-card cursor-pointer'
               : hasQuery && !aiSearching
-                ? 'bg-raised/85 hover:bg-ink text-ink hover:text-card cursor-pointer'
-                : 'bg-canvas text-ink-muted opacity-65 cursor-not-allowed'
+                ? 'bg-ink/85 hover:bg-ink text-card cursor-pointer'
+                : 'bg-ink/[0.06] text-ink-muted/80 cursor-not-allowed'
           }`}
         >
           {aiSearching ? (
@@ -167,43 +184,22 @@ export function DirectoryToolbar({
         </button>
       </form>
 
-      {/* Unified Filter & View Row (Category Dropdown + Type + Pricing + Grid/Table/Index) */}
+      {/* Unified Filter & View Row (StyledSelect Category Dropdown + Type + Pricing + Grid/Table/Index) */}
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 pt-0.5 text-xs">
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 w-full sm:w-auto">
-          {/* Universal Category Dropdown (replaces left sidebar across all views) */}
-          <div className="relative w-full sm:w-auto sm:min-w-[192px]">
-            <label htmlFor="directory-category-select" className="sr-only">
-              Filter by category
-            </label>
-            {activeCategoryAccent && (
-              <span
-                aria-hidden="true"
-                style={{ backgroundColor: activeCategoryAccent.hex }}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full"
-              />
-            )}
-            <select
+          <div className="w-full sm:w-auto sm:min-w-[200px]">
+            <StyledSelect
               id="directory-category-select"
+              ariaLabel="Filter by category"
               value={selectedCategory}
-              onChange={(e) => onCategoryChange(e.target.value)}
-              className={`w-full appearance-none h-10 sm:h-9 ${
-                activeCategoryAccent ? 'pl-7' : 'pl-3.5'
-              } pr-8 border focus:border-ink focus:outline-none rounded-[10px] text-xs transition-colors cursor-pointer ${
+              onChange={onCategoryChange}
+              options={categoryOptions}
+              triggerClassName={`h-9 px-3 border rounded-[10px] text-xs transition-colors ${
                 activeCategoryAccent
                   ? activeCategoryAccent.mobileSelect
                   : 'bg-card border-hairline-strong text-ink hover:border-ink/40'
               }`}
-            >
-              <option value="All">All Categories ({totalCount})</option>
-              {CATEGORIES.map((category) => (
-                <option key={category} value={category}>
-                  {category} ({categoryCounts[category] ?? 0})
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              aria-hidden="true"
-              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-muted"
+              menuClassName="sm:min-w-[232px]"
             />
           </div>
 

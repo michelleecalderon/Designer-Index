@@ -10,14 +10,16 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/auth.test.ts tests/visibility.test.ts tests/validation.test.ts"
+    "test": "tsx --test tests/auth.test.ts tests/visibility.test.ts tests/validation.test.ts tests/csv.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/compression": "^1.8.1",
     "@types/pg": "^8.23.1",
     "@vitejs/plugin-react": "^6.1.1",
     "allo-font": "^1.1.0",
+    "compression": "^1.8.2",
     "dotenv": "^17.2.3",
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",

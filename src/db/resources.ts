@@ -100,14 +100,6 @@ export async function getAISearchCandidates(
   try {
     const baseFilter = includePrivate ? undefined : eq(resources.isPublic, true);
 
-    const countRows = await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(resources)
-      .where(baseFilter);
-
-    const total = countRows[0]?.total ?? 0;
-    if (total === 0) return [];
-
     const selectShape = {
       id: resources.id,
       itemType: resources.itemType,
@@ -121,22 +113,20 @@ export async function getAISearchCandidates(
       meta: resources.meta,
     };
 
-    if (total <= maxCandidates) {
-      return await db
-        .select(selectShape)
-        .from(resources)
-        .where(baseFilter)
-        .orderBy(desc(resources.createdAt), desc(resources.id));
+    const recentRows = await db
+      .select(selectShape)
+      .from(resources)
+      .where(baseFilter)
+      .orderBy(desc(resources.createdAt), desc(resources.id))
+      .limit(maxCandidates + 1);
+
+    if (recentRows.length <= maxCandidates) {
+      return recentRows;
     }
 
     const tokens = tokenizeSearchQuery(query);
     if (tokens.length === 0) {
-      return await db
-        .select(selectShape)
-        .from(resources)
-        .where(baseFilter)
-        .orderBy(desc(resources.createdAt), desc(resources.id))
-        .limit(maxCandidates);
+      return recentRows.slice(0, maxCandidates);
     }
 
     const scoreParts: SQL[] = tokens.map((token) => {

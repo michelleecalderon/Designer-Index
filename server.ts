@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createApiApp } from './src/api-app.ts';
+import { closeDatabasePool } from './src/db/index.ts';
 import { assertAdminConfigAtStartup } from './src/middleware/auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -31,10 +32,22 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    // In production, serve the compiled React bundle from dist/ and fall back to index.html for SPA routes.
+    // In production, serve hashed assets with immutable caching and index.html with no-cache.
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        maxAge: '1h',
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
@@ -42,6 +55,33 @@ async function startServer() {
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://localhost:${PORT}`);
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, shutting down gracefully...`);
+
+    const forceTimer = setTimeout(() => {
+      console.error('Forced shutdown after timeout.');
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref();
+
+    httpServer.close(async () => {
+      try {
+        await closeDatabasePool();
+      } catch (err) {
+        console.error('Error closing database pool:', err);
+      } finally {
+        clearTimeout(forceTimer);
+        process.exit(0);
+      }
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((error) => {

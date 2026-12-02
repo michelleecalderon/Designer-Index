@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Lock, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 
@@ -8,7 +8,7 @@ interface LoginViewProps {
 
 /**
  * Hidden /login curator sign-in view matching the editorial warm paper theme,
- * compact 4-8px radii, and copyable Firebase UID helper when denied.
+ * concentric 24px/14px/12px/10px/8px radii, and copyable Firebase UID helper when denied.
  */
 export function LoginView({ onNavigateHome }: LoginViewProps) {
   const {
@@ -22,6 +22,15 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
   } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSignIn = async () => {
     setSubmitting(true);
@@ -47,7 +56,10 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
       document.body.removeChild(textarea);
     }
     setCopiedUid(true);
-    window.setTimeout(() => setCopiedUid(false), 2000);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => setCopiedUid(false), 2000);
   };
 
   const deniedNotice =

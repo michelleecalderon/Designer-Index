@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -13,6 +14,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase.ts';
+import { fetchJsonWithTimeout } from '../utils/http.ts';
 
 interface AuthContextValue {
   user: User | null;
@@ -20,7 +22,7 @@ interface AuthContextValue {
   adminConfigured: boolean;
   authLoading: boolean;
   authError: string | null;
-  getToken: () => Promise<string | null>;
+  getToken: (forceRefresh?: boolean) => Promise<string | null>;
   signInWithGoogle: () => Promise<boolean>;
   signOut: () => Promise<void>;
 }
@@ -37,8 +39,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [adminConfigured, setAdminConfigured] = useState(true);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const verifySeqRef = useRef(0);
 
   const verifySessionWithServer = useCallback(async (firebaseUser: User | null) => {
+    const seq = ++verifySeqRef.current;
     try {
       const headers: Record<string, string> = {};
       if (firebaseUser) {
@@ -46,16 +50,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         headers.Authorization = `Bearer ${token}`;
       }
 
-      const response = await fetch('/api/auth/session', { headers });
-      if (!response.ok) {
-        setIsAdmin(false);
+      const data = await fetchJsonWithTimeout<{
+        isAdmin?: boolean;
+        adminConfigured?: boolean;
+      }>('/api/auth/session', {
+        headers,
+        timeoutMs: 8_000,
+      });
+
+      if (seq !== verifySeqRef.current) {
         return { isAdmin: false, adminConfigured: true };
       }
 
-      const data = (await response.json()) as {
-        isAdmin?: boolean;
-        adminConfigured?: boolean;
-      };
       const configured =
         typeof data.adminConfigured === 'boolean' ? data.adminConfigured : true;
       const adminOk = Boolean(firebaseUser && data.isAdmin);
@@ -64,10 +70,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsAdmin(adminOk);
       return { isAdmin: adminOk, adminConfigured: configured };
     } catch {
-      setIsAdmin(false);
+      if (seq === verifySeqRef.current) {
+        setIsAdmin(false);
+      }
       return { isAdmin: false, adminConfigured: true };
     } finally {
-      setAuthLoading(false);
+      if (seq === verifySeqRef.current) {
+        setAuthLoading(false);
+      }
     }
   }, []);
 
@@ -79,9 +89,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => unsubscribe();
   }, [verifySessionWithServer]);
 
-  const getToken = useCallback(async () => {
+  const getToken = useCallback(async (forceRefresh = false) => {
     if (!auth.currentUser) return null;
-    return auth.currentUser.getIdToken();
+    return auth.currentUser.getIdToken(forceRefresh);
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -112,6 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [verifySessionWithServer]);
 
   const signOut = useCallback(async () => {
+    verifySeqRef.current += 1;
     setAuthError(null);
     await firebaseSignOut(auth);
     setUser(null);

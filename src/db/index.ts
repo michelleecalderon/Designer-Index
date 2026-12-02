@@ -16,7 +16,8 @@ export const createPool = () => {
       password: process.env.SQL_PASSWORD,
       database: process.env.SQL_DB_NAME,
       max: 10,
-      connectionTimeoutMillis: 15000,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 15_000,
     });
 
     global._postgresPool.on('error', (err) => {
@@ -29,3 +30,35 @@ export const createPool = () => {
 const pool = createPool();
 
 export const db = drizzle(pool, { schema });
+
+/**
+ * Verifies live Cloud SQL responsiveness within a bounded timeout for /api/health.
+ */
+export async function checkDatabaseHealth(timeoutMs = 3000): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      pool.query('SELECT 1'),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Database ping timed out')), timeoutMs);
+      }),
+    ]);
+    return true;
+  } catch (error) {
+    console.error('Database health check failed:', error);
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Closes idle and active PostgreSQL connections cleanly during server shutdown.
+ */
+export async function closeDatabasePool(): Promise<void> {
+  if (global._postgresPool) {
+    const activePool = global._postgresPool;
+    global._postgresPool = undefined;
+    await activePool.end();
+  }
+}

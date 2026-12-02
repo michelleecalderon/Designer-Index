@@ -21,8 +21,19 @@ export type ResourceItemType = (typeof ITEM_TYPES)[number];
 export const PRICING_OPTIONS = ['Free', 'Freemium', 'Paid', 'N/A'] as const;
 export type ResourcePricing = (typeof PRICING_OPTIONS)[number];
 
+export const FONT_SOURCES = [
+  'google',
+  'adobe',
+  'fontshare',
+  'bunny',
+  'custom',
+] as const;
+export type FontSource = (typeof FONT_SOURCES)[number];
+
 export interface FontPairingMeta {
   kind: 'font_pairing';
+  source?: FontSource;
+  stylesheetUrl?: string;
   headingFont: string;
   bodyFont: string;
   aesthetic?: string;

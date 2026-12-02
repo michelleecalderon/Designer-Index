@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -10,7 +10,27 @@ import {
 } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
-import { getHostname, getSafeHref } from '../utils/url.ts';
+import { getFaviconUrl, getHostname, getSafeHref } from '../utils/url.ts';
+
+function TableVisitIcon({ url }: { url: string }) {
+  const [failed, setFailed] = useState(false);
+  const faviconUrl = getFaviconUrl(url);
+
+  if (faviconUrl && !failed) {
+    return (
+      <img
+        src={faviconUrl}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="w-3.5 h-3.5 object-contain rounded-[2px] shrink-0"
+      />
+    );
+  }
+  return <ArrowUpRight className="w-3 h-3 shrink-0" aria-hidden="true" />;
+}
 
 interface ResourceTableProps {
   items: ResourceItem[];
@@ -42,6 +62,19 @@ export function ResourceTable({
   const [copiedHexKey, setCopiedHexKey] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const copyIdTimerRef = useRef<number | null>(null);
+  const copyHexTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyIdTimerRef.current !== null) {
+        window.clearTimeout(copyIdTimerRef.current);
+      }
+      if (copyHexTimerRef.current !== null) {
+        window.clearTimeout(copyHexTimerRef.current);
+      }
+    };
+  }, []);
 
   const copyText = async (text: string) => {
     try {
@@ -63,7 +96,10 @@ export function ResourceTable({
     if (!item.content) return;
     await copyText(item.content);
     setCopiedId(item.id);
-    window.setTimeout(() => {
+    if (copyIdTimerRef.current !== null) {
+      window.clearTimeout(copyIdTimerRef.current);
+    }
+    copyIdTimerRef.current = window.setTimeout(() => {
       setCopiedId((prev) => (prev === item.id ? null : prev));
     }, 1800);
   };
@@ -73,7 +109,10 @@ export function ResourceTable({
     await copyText(hex);
     const key = `${itemId}:${hex}`;
     setCopiedHexKey(key);
-    window.setTimeout(() => {
+    if (copyHexTimerRef.current !== null) {
+      window.clearTimeout(copyHexTimerRef.current);
+    }
+    copyHexTimerRef.current = window.setTimeout(() => {
       setCopiedHexKey((prev) => (prev === key ? null : prev));
     }, 1500);
   };
@@ -282,10 +321,10 @@ export function ResourceTable({
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={`Visit ${item.title} website`}
-                        className="motion-press pad-btn-xs inline-flex items-center gap-0.5 font-medium text-ink hover:bg-raised/80 rounded-[8px] whitespace-nowrap"
+                        className="motion-press pad-btn-xs inline-flex items-center gap-1.5 font-medium text-ink hover:bg-raised/80 rounded-[8px] whitespace-nowrap"
                       >
+                        <TableVisitIcon url={safeHref} />
                         <span>Visit</span>
-                        <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
                       </a>
                     )}
 

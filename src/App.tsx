@@ -3,29 +3,75 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Plus, Sparkles, X } from 'lucide-react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  LogOut,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   DirectoryToolbar,
   type PricingFilter,
   type TypeFilter,
   type ViewMode,
 } from './components/DirectoryToolbar.tsx';
-import { LoginView } from './components/LoginView.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { ResourceCard } from './components/ResourceCard.tsx';
-import { ResourceCategoryGrid } from './components/ResourceCategoryGrid.tsx';
-import { ResourceDetailModal } from './components/ResourceDetailModal.tsx';
-import {
-  ResourceModal,
-  type ClassifiedDraft,
-  type ResourceFormValues,
-} from './components/ResourceModal.tsx';
-import { ResourceTable } from './components/ResourceTable.tsx';
+import type { ClassifiedDraft, ResourceFormValues } from './components/ResourceModal.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import type { ResourceItem, ResourceMeta } from './shared/constants.ts';
+import {
+  MAX_CSV_IMPORT_BYTES,
+  type CsvImportRowError,
+} from './shared/csv.ts';
 import { normalizeTags } from './shared/tags.ts';
 import { getCategoryAccent } from './shared/theme.ts';
 import { sanitizeResourceMeta } from './shared/validation.ts';
+import {
+  fetchBlobWithTimeout,
+  fetchJsonWithTimeout,
+  HttpError,
+  isAbortError,
+} from './utils/http.ts';
+
+const LoginView = lazy(() =>
+  import('./components/LoginView.tsx').then((m) => ({ default: m.LoginView }))
+);
+const ResourceCategoryGrid = lazy(() =>
+  import('./components/ResourceCategoryGrid.tsx').then((m) => ({
+    default: m.ResourceCategoryGrid,
+  }))
+);
+const ResourceDetailModal = lazy(() =>
+  import('./components/ResourceDetailModal.tsx').then((m) => ({
+    default: m.ResourceDetailModal,
+  }))
+);
+const ResourceModal = lazy(() =>
+  import('./components/ResourceModal.tsx').then((m) => ({
+    default: m.ResourceModal,
+  }))
+);
+const ResourceTable = lazy(() =>
+  import('./components/ResourceTable.tsx').then((m) => ({
+    default: m.ResourceTable,
+  }))
+);
 
 function parseInitialViewMode(): ViewMode {
   const param = new URLSearchParams(window.location.search).get('view');
@@ -35,6 +81,14 @@ function parseInitialViewMode(): ViewMode {
   return 'grid';
 }
 
+function ViewLoadingFallback() {
+  return (
+    <div className="mt-5 bg-card border border-hairline rounded-[24px] p-8 text-center text-xs text-ink-muted">
+      Loading view…
+    </div>
+  );
+}
+
 function DirectoryApp() {
   const { isAdmin, authLoading, getToken, signOut } = useAuth();
 
@@ -42,6 +96,7 @@ function DirectoryApp() {
   const [resources, setResources] = useState<ResourceItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
@@ -50,18 +105,34 @@ function DirectoryApp() {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(parseInitialViewMode);
 
-  // Grounded AI semantic search state (triggered on Enter or "Ask AI")
+  // Grounded AI semantic search state (with automatic keyword fallback notice)
   const [aiMatchedIds, setAiMatchedIds] = useState<number[] | null>(null);
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [aiSearching, setAiSearching] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiFallbackNote, setAiFallbackNote] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ResourceItem | null>(null);
   const [inspectingItem, setInspectingItem] = useState<ResourceItem | null>(null);
 
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [importingCsv, setImportingCsv] = useState(false);
+  const [importSummary, setImportSummary] = useState<{
+    fileName: string;
+    totalRows: number;
+    created: number;
+    updated: number;
+    skipped: number;
+    errors: CsvImportRowError[];
+  } | null>(null);
+
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const inspectTriggerRef = useRef<HTMLElement | null>(null);
+  const csvFileInputRef = useRef<HTMLInputElement | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const fetchSeqRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const wasAdminRef = useRef(false);
 
   const openInspectOverlay = useCallback(
     (item: ResourceItem, triggerEl?: HTMLElement | null) => {
@@ -95,6 +166,16 @@ function DirectoryApp() {
     window.history.replaceState({}, '', `${url.pathname}${url.search}`);
   }, []);
 
+  // Lock background scroll cleanly while either modal overlay is open.
+  useEffect(() => {
+    if (!inspectingItem && !modalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [inspectingItem, modalOpen]);
+
   useEffect(() => {
     const handlePopState = () => {
       setPathname(window.location.pathname);
@@ -113,10 +194,11 @@ function DirectoryApp() {
         event.key === 'Escape' &&
         document.activeElement === searchInputRef.current
       ) {
+        searchAbortRef.current?.abort();
         setSearchQuery('');
         setAiMatchedIds(null);
         setAiSummary(null);
-        setAiError(null);
+        setAiFallbackNote(null);
         searchInputRef.current?.blur();
       }
     };
@@ -124,34 +206,94 @@ function DirectoryApp() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const fetchResources = useCallback(async () => {
-    if (authLoading) return;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const headers: Record<string, string> = {};
-      if (isAdmin) {
-        const token = await getToken();
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
+  const fetchResources = useCallback(
+    async (withAdminAuth: boolean) => {
+      fetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
+      const seq = ++fetchSeqRef.current;
+
+      setResources((prev) => {
+        if (prev.length === 0) setLoading(true);
+        return prev;
+      });
+      setLoadError(null);
+
+      try {
+        const headers: Record<string, string> = {};
+        if (withAdminAuth) {
+          const token = await getToken();
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+        }
+        const data = await fetchJsonWithTimeout<{ items: ResourceItem[] }>(
+          '/api/resources',
+          {
+            headers,
+            signal: controller.signal,
+            timeoutMs: 12_000,
+          }
+        );
+        if (seq !== fetchSeqRef.current) return;
+        setResources(Array.isArray(data.items) ? data.items : []);
+      } catch (err) {
+        if (isAbortError(err) || seq !== fetchSeqRef.current) return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load the directory right now.'
+        );
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          setLoading(false);
         }
       }
-      const response = await fetch('/api/resources', { headers });
-      if (!response.ok) {
-        throw new Error('Could not load resources');
-      }
-      const data = (await response.json()) as { items: ResourceItem[] };
-      setResources(data.items);
-    } catch {
-      setLoadError('Unable to load the directory right now.');
-    } finally {
-      setLoading(false);
-    }
-  }, [authLoading, isAdmin, getToken]);
+    },
+    [getToken]
+  );
 
+  // Immediately fetch public resources on mount without waiting for Firebase Auth.
   useEffect(() => {
-    void fetchResources();
+    void fetchResources(false);
+    return () => {
+      fetchAbortRef.current?.abort();
+      searchAbortRef.current?.abort();
+    };
   }, [fetchResources]);
+
+  // Upgrade catalog silently once auth resolves as admin (or re-scope to public on sign-out).
+  useEffect(() => {
+    if (authLoading) return;
+    if (isAdmin) {
+      wasAdminRef.current = true;
+      void fetchResources(true);
+    } else if (wasAdminRef.current) {
+      wasAdminRef.current = false;
+      void fetchResources(false);
+    }
+  }, [authLoading, isAdmin, fetchResources]);
+
+  const executeWithAdminToken = useCallback(
+    async <T,>(run: (token: string) => Promise<T>): Promise<T> => {
+      const token = await getToken();
+      if (!token) {
+        throw new Error('Your admin session has expired. Please sign in again.');
+      }
+      try {
+        return await run(token);
+      } catch (err) {
+        if (err instanceof HttpError && err.status === 401) {
+          const refreshed = await getToken(true);
+          if (refreshed) {
+            return await run(refreshed);
+          }
+        }
+        throw err;
+      }
+    },
+    [getToken]
+  );
 
   const navigate = (to: string) => {
     if (window.location.pathname === to) return;
@@ -161,25 +303,32 @@ function DirectoryApp() {
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
-    if (aiMatchedIds !== null || aiError !== null) {
+    if (aiMatchedIds !== null || aiFallbackNote !== null) {
+      searchAbortRef.current?.abort();
       setAiMatchedIds(null);
       setAiSummary(null);
-      setAiError(null);
+      setAiFallbackNote(null);
     }
   };
 
   const clearAISearch = () => {
+    searchAbortRef.current?.abort();
     setAiMatchedIds(null);
     setAiSummary(null);
-    setAiError(null);
+    setAiFallbackNote(null);
   };
 
   const handleTriggerAISearch = async () => {
     const trimmed = searchQuery.trim();
     if (!trimmed) return;
 
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     setAiSearching(true);
-    setAiError(null);
+    setAiFallbackNote(null);
+
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -191,30 +340,37 @@ function DirectoryApp() {
         }
       }
 
-      const response = await fetch('/api/search', {
+      const data = await fetchJsonWithTimeout<{
+        matchedIds?: number[];
+        summary?: string;
+      }>('/api/search', {
         method: 'POST',
         headers,
         body: JSON.stringify({ query: trimmed }),
+        signal: controller.signal,
+        timeoutMs: 15_000,
       });
 
-      const data = (await response.json()) as {
-        matchedIds?: number[];
-        summary?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !Array.isArray(data.matchedIds)) {
-        throw new Error(data.error || 'Could not complete AI search.');
+      if (!Array.isArray(data.matchedIds)) {
+        throw new Error('AI search returned an unexpected format.');
       }
 
       setAiMatchedIds(data.matchedIds);
       setAiSummary(data.summary ?? null);
     } catch (err) {
-      setAiError(
-        err instanceof Error ? err.message : 'Unable to run AI search right now.'
-      );
+      if (isAbortError(err)) return;
+      // Fall back cleanly to client-side keyword search while informing the user.
+      setAiMatchedIds(null);
+      setAiSummary(null);
+      const reason =
+        err instanceof Error && err.message
+          ? err.message
+          : 'AI search is temporarily unavailable.';
+      setAiFallbackNote(`${reason} Showing local keyword matches instead.`);
     } finally {
-      setAiSearching(false);
+      if (searchAbortRef.current === controller) {
+        setAiSearching(false);
+      }
     }
   };
 
@@ -230,15 +386,16 @@ function DirectoryApp() {
     values: ResourceFormValues,
     editingId?: number
   ) => {
-    const token = await getToken();
-    if (!token) {
-      throw new Error('Your admin session has expired. Please sign in again.');
-    }
+    setActionError(null);
 
     let rawMeta: ResourceMeta | null = null;
     if (values.metaKind === 'font_pairing') {
       rawMeta = {
         kind: 'font_pairing',
+        source: values.fontSource,
+        ...(values.fontStylesheetUrl.trim()
+          ? { stylesheetUrl: values.fontStylesheetUrl.trim() }
+          : {}),
         headingFont: values.headingFont,
         bodyFont: values.bodyFont,
         ...(values.fontAesthetic.trim()
@@ -282,74 +439,169 @@ function DirectoryApp() {
       : '/api/resources';
     const method = editingId ? 'PATCH' : 'POST';
 
-    const response = await fetch(endpoint, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
+    const data = await executeWithAdminToken((token) =>
+      fetchJsonWithTimeout<{ item: ResourceItem }>(endpoint, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+        timeoutMs: 12_000,
+      })
+    );
 
-    const data = (await response.json()) as {
-      item?: ResourceItem;
-      error?: string;
-    };
-
-    if (!response.ok || !data.item) {
-      throw new Error(data.error || 'Failed to save resource.');
+    if (!data.item) {
+      throw new Error('Failed to save resource.');
     }
 
     if (editingId) {
       setResources((prev) =>
-        prev.map((row) => (row.id === editingId ? data.item! : row))
+        prev.map((row) => (row.id === editingId ? data.item : row))
       );
     } else {
-      setResources((prev) => [data.item!, ...prev]);
+      setResources((prev) => [data.item, ...prev]);
     }
   };
 
   const handleDeleteResource = async (id: number) => {
-    const token = await getToken();
-    if (!token) return;
-
-    const response = await fetch(`/api/resources/${id}`, {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    if (response.ok) {
+    setActionError(null);
+    try {
+      await executeWithAdminToken((token) =>
+        fetchJsonWithTimeout<{ deletedId: number }>(`/api/resources/${id}`, {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          timeoutMs: 10_000,
+        })
+      );
       setResources((prev) => prev.filter((row) => row.id !== id));
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Could not delete that resource. Please try again.'
+      );
     }
   };
 
   const handleClassifyResource = async (input: string): Promise<ClassifiedDraft> => {
-    const token = await getToken();
-    if (!token) {
-      throw new Error('Your admin session has expired. Please sign in again.');
-    }
+    const data = await executeWithAdminToken((token) =>
+      fetchJsonWithTimeout<{ classified: ClassifiedDraft }>('/api/classify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ input }),
+        timeoutMs: 18_000,
+      })
+    );
 
-    const response = await fetch('/api/classify', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ input }),
-    });
-
-    const data = (await response.json()) as {
-      classified?: ClassifiedDraft;
-      error?: string;
-    };
-
-    if (!response.ok || !data.classified) {
-      throw new Error(data.error || 'Could not auto-fill from this input.');
+    if (!data.classified) {
+      throw new Error('Could not auto-fill from this input.');
     }
 
     return data.classified;
+  };
+
+  const handleDownloadCsv = async () => {
+    setActionError(null);
+    setExportingCsv(true);
+    try {
+      const { blob, filename } = await executeWithAdminToken((token) =>
+        fetchBlobWithTimeout('/api/resources/export', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          timeoutMs: 20_000,
+        })
+      );
+
+      const fallbackName = `curated-index-backup-${new Date().toISOString().slice(0, 10)}.csv`;
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename || fallbackName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to download CSV backup right now.'
+      );
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
+  const handleImportCsvFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setActionError(null);
+    setImportSummary(null);
+
+    if (file.size === 0) {
+      setActionError('The selected CSV file is empty.');
+      event.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_CSV_IMPORT_BYTES) {
+      setActionError('CSV file is too large (max 900 KB per import).');
+      event.target.value = '';
+      return;
+    }
+
+    setImportingCsv(true);
+    try {
+      const csvText = await file.text();
+      const result = await executeWithAdminToken((token) =>
+        fetchJsonWithTimeout<{
+          totalRows: number;
+          created: number;
+          updated: number;
+          skipped: number;
+          errors: CsvImportRowError[];
+        }>('/api/resources/import', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ csv: csvText }),
+          timeoutMs: 30_000,
+        })
+      );
+
+      if (result.created > 0 || result.updated > 0) {
+        await fetchResources(true);
+      }
+
+      setImportSummary({
+        fileName: file.name,
+        totalRows: result.totalRows,
+        created: result.created,
+        updated: result.updated,
+        skipped: result.skipped,
+        errors: Array.isArray(result.errors) ? result.errors : [],
+      });
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to import CSV backup right now.'
+      );
+    } finally {
+      setImportingCsv(false);
+      event.target.value = '';
+    }
   };
 
   const categoryCounts = useMemo(() => {
@@ -463,6 +715,7 @@ function DirectoryApp() {
     aiMatchedIds !== null;
 
   const resetFilters = () => {
+    searchAbortRef.current?.abort();
     setSearchQuery('');
     setTypeFilter('all');
     setPricingFilter('All');
@@ -472,14 +725,26 @@ function DirectoryApp() {
   };
 
   if (pathname === '/login') {
-    return <LoginView onNavigateHome={() => navigate('/')} />;
+    return (
+      <ErrorBoundary onReset={() => navigate('/')}>
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-canvas flex items-center justify-center text-xs text-ink-muted">
+              Loading sign-in…
+            </div>
+          }
+        >
+          <LoginView onNavigateHome={() => navigate('/')} />
+        </Suspense>
+      </ErrorBoundary>
+    );
   }
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <div className="archive-shell pb-16">
         {/* 1. Compact Masthead */}
-        <header className="py-4 border-b border-hairline flex items-center justify-between gap-4">
+        <header className="py-4 border-b border-hairline flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
           <a
             href="/"
             onClick={(e) => {
@@ -492,8 +757,8 @@ function DirectoryApp() {
             Curated Index
           </a>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="text-xs tabular-nums text-ink-muted whitespace-nowrap">
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
+            <span className="text-xs tabular-nums text-ink-muted whitespace-nowrap mr-1">
               {loading
                 ? 'Loading…'
                 : `${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}`}
@@ -512,6 +777,34 @@ function DirectoryApp() {
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Add Resource</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadCsv()}
+                  disabled={exportingCsv}
+                  aria-label="Download CSV backup"
+                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{exportingCsv ? 'Exporting…' : 'Download CSV'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => csvFileInputRef.current?.click()}
+                  disabled={importingCsv}
+                  aria-label="Import CSV backup"
+                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{importingCsv ? 'Importing…' : 'Import CSV'}</span>
+                </button>
+                <input
+                  ref={csvFileInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(e) => void handleImportCsvFile(e)}
+                  className="hidden"
+                  aria-hidden="true"
+                />
                 <button
                   type="button"
                   onClick={signOut}
@@ -548,197 +841,294 @@ function DirectoryApp() {
             totalCount={resources.length}
           />
 
-            {/* Grounded AI Search Error or Active Summary */}
-            {aiError && (
-              <div
-                role="alert"
-                className="mt-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-danger/8 border border-danger/30 text-xs text-danger"
+          {/* Action / Delete Error Banner */}
+          {actionError && (
+            <div
+              role="alert"
+              className="mt-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-danger/8 border border-danger/30 text-xs text-danger"
+            >
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="pad-icon text-danger hover:text-ink rounded-[8px] cursor-pointer"
+                aria-label="Dismiss error message"
               >
-                <span>{aiError}</span>
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {/* CSV Backup Import Summary & Per-Row Error Report */}
+          {importSummary && (
+            <div
+              role="status"
+              className="mt-4 px-4 py-3 rounded-[14px] bg-card border border-hairline-strong text-xs text-ink"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {importSummary.errors.length > 0 ? (
+                    <AlertCircle
+                      className="w-4 h-4 text-ink shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <CheckCircle2
+                      className="w-4 h-4 text-ink shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-medium text-ink">
+                      Imported {importSummary.fileName}
+                    </p>
+                    <p className="mt-0.5 text-ink-secondary tabular-nums">
+                      {importSummary.created} created · {importSummary.updated} updated
+                      {importSummary.skipped > 0
+                        ? ` · ${importSummary.skipped} skipped`
+                        : ''}{' '}
+                      ({importSummary.totalRows}{' '}
+                      {importSummary.totalRows === 1 ? 'row' : 'rows'})
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setAiError(null)}
-                  className="pad-icon text-danger hover:text-ink rounded-[8px] cursor-pointer"
-                  aria-label="Dismiss AI search error"
+                  onClick={() => setImportSummary(null)}
+                  className="pad-icon text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[8px] shrink-0 cursor-pointer"
+                  aria-label="Dismiss import summary"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
-            )}
 
-            {aiMatchedIds !== null && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-card border border-hairline-strong text-xs text-ink-secondary">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Sparkles className="w-3.5 h-3.5 text-ink shrink-0" aria-hidden="true" />
-                  <span className="truncate">
-                    {aiSummary || `Matched ${filteredResources.length} stored items.`}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={clearAISearch}
-                  className="pad-btn-xs text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Exit AI search
-                </button>
-              </div>
-            )}
-
-            {/* Quiet Results Bar (shown cleanly when filtered or to indicate current scope) */}
-            <div className="mt-5 pb-2.5 border-b border-hairline flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  {selectedCategory !== 'All' && (
-                    <span
-                      aria-hidden="true"
-                      style={{ backgroundColor: getCategoryAccent(selectedCategory).hex }}
-                      className="w-2 h-2 rounded-full shrink-0"
-                    />
-                  )}
-                  <span
-                    className={
-                      selectedCategory === 'All'
-                        ? 'font-medium text-ink-secondary'
-                        : getCategoryAccent(selectedCategory).cardCategoryText
-                    }
-                  >
-                    {selectedCategory === 'All' ? 'All Categories' : selectedCategory}
-                  </span>
-                </span>
-                {selectedTag && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedTag(null)}
-                      className="inline-flex items-center gap-1 font-medium text-ink hover:underline underline-offset-4 cursor-pointer"
-                    >
-                      <span>#{selectedTag}</span>
-                      <X className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </>
-                )}
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums text-ink-muted">
-                  {filteredResources.length}{' '}
-                  {filteredResources.length === 1 ? 'item' : 'items'}
-                </span>
-              </div>
-
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="text-xs font-medium text-ink hover:underline underline-offset-4 cursor-pointer"
-                >
-                  Reset filters
-                </button>
+              {importSummary.errors.length > 0 && (
+                <ul className="mt-2.5 pt-2.5 border-t border-hairline space-y-1 max-h-40 overflow-y-auto text-ink-secondary">
+                  {importSummary.errors.map((err, index) => (
+                    <li key={`${err.row}-${index}`} className="flex items-baseline gap-2">
+                      <span className="font-mono text-[11px] tabular-nums text-danger shrink-0">
+                        Row {err.row}
+                      </span>
+                      <span className="min-w-0">
+                        {err.title ? (
+                          <strong className="font-medium text-ink">{err.title}: </strong>
+                        ) : null}
+                        {err.error}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
+          )}
 
-            {/* Loading Skeleton (Uniform 2-column 24px Cards / 8px inner previews) */}
-            {loading && (
-              <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 auto-rows-fr">
-                {Array.from({ length: 6 }).map((_, index) => (
-                  <div
-                    key={index}
-                    className="h-[212px] bg-card border border-hairline rounded-[24px] p-4 animate-pulse flex flex-col justify-between"
+          {/* Grounded AI Search Fallback Notice */}
+          {aiFallbackNote && (
+            <div
+              role="status"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-card border border-hairline-strong text-xs text-ink-secondary"
+            >
+              <span className="min-w-0 flex-1">{aiFallbackNote}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {searchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={handleTriggerAISearch}
+                    disabled={aiSearching}
+                    className="pad-btn-xs inline-flex items-center gap-1 text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
-                    <div className="space-y-2.5">
-                      <div className="h-4 w-44 bg-raised rounded-[6px]" />
-                      <div className="h-3.5 w-3/4 bg-raised/75 rounded-[6px]" />
-                    </div>
-                    <div className="h-14 bg-raised/50 rounded-[8px]" />
-                    <div className="pt-2 border-t border-hairline flex items-center justify-between">
-                      <div className="h-3 w-28 bg-raised/80 rounded-[6px]" />
-                      <div className="h-3 w-16 bg-raised/60 rounded-[6px]" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Load Error */}
-            {!loading && loadError && (
-              <div className="mt-5 bg-card border border-hairline rounded-[24px] p-8 text-center">
-                <p className="text-sm text-danger mb-4">{loadError}</p>
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Retry AI</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={fetchResources}
-                  className="motion-press pad-btn-md min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer"
+                  onClick={() => setAiFallbackNote(null)}
+                  className="pad-icon text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[8px] cursor-pointer"
+                  aria-label="Dismiss AI search notice"
                 >
-                  Try again
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
-            )}
+            </div>
+          )}
 
-            {/* Empty State */}
-            {!loading && !loadError && filteredResources.length === 0 && (
-              <div className="mt-5 bg-card border border-hairline rounded-[24px] p-10 text-center">
-                <p className="text-sm font-medium text-ink mb-1">
-                  No matching resources
-                </p>
-                <p className="text-sm text-ink-muted mb-5">
-                  {aiMatchedIds === null && searchQuery.trim()
-                    ? 'No exact keyword matches — press Enter or click Ask AI to search by meaning.'
-                    : 'Try clearing your search or switching type, category, and pricing filters.'}
-                </p>
-                <div className="flex items-center justify-center gap-3">
-                  {aiMatchedIds === null && searchQuery.trim() && (
-                    <button
-                      type="button"
-                      onClick={handleTriggerAISearch}
-                      disabled={aiSearching}
-                      className="motion-press pad-btn-md inline-flex items-center gap-1.5 min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer disabled:opacity-50"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{aiSearching ? 'Searching…' : 'Ask AI'}</span>
-                    </button>
-                  )}
-                  {hasActiveFilters && (
-                    <button
-                      type="button"
-                      onClick={resetFilters}
-                      className="motion-press pad-btn-md min-h-[42px] text-xs font-medium text-ink border border-hairline-strong bg-card rounded-[10px] hover:bg-raised cursor-pointer"
-                    >
-                      Reset filters
-                    </button>
-                  )}
-                </div>
+          {aiMatchedIds !== null && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-card border border-hairline-strong text-xs text-ink-secondary">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-ink shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {aiSummary || `Matched ${filteredResources.length} stored items.`}
+                </span>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={clearAISearch}
+                className="pad-btn-xs text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Exit AI search
+              </button>
+            </div>
+          )}
 
-            {/* Active Directory View: Grid (2-col), Table, or Index */}
-            {!loading &&
-              !loadError &&
-              filteredResources.length > 0 &&
-              (viewMode === 'table' ? (
-                <div className="mt-4">
-                  <ResourceTable
-                    items={filteredResources}
-                    isAdmin={isAdmin}
-                    selectedCategory={selectedCategory}
-                    selectedTag={selectedTag}
-                    onTagClick={(tag) =>
-                      setSelectedTag((prev) => (prev === tag ? null : tag))
-                    }
-                    onInspect={openInspectOverlay}
-                    onEdit={(target) => {
-                      setEditingItem(target);
-                      setModalOpen(true);
-                    }}
-                    onDelete={handleDeleteResource}
+          {/* Quiet Results Bar (shown cleanly when filtered or to indicate current scope) */}
+          <div className="mt-5 pb-2.5 border-b border-hairline flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
+              <span className="inline-flex items-center gap-1.5">
+                {selectedCategory !== 'All' && (
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: getCategoryAccent(selectedCategory).hex }}
+                    className="w-2 h-2 rounded-full shrink-0"
                   />
+                )}
+                <span
+                  className={
+                    selectedCategory === 'All'
+                      ? 'font-medium text-ink-secondary'
+                      : getCategoryAccent(selectedCategory).cardCategoryText
+                  }
+                >
+                  {selectedCategory === 'All' ? 'All Categories' : selectedCategory}
+                </span>
+              </span>
+              {selectedTag && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTag(null)}
+                    className="inline-flex items-center gap-1 font-medium text-ink hover:underline underline-offset-4 cursor-pointer"
+                  >
+                    <span>#{selectedTag}</span>
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums text-ink-muted">
+                {filteredResources.length}{' '}
+                {filteredResources.length === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs font-medium text-ink hover:underline underline-offset-4 cursor-pointer"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
+
+          {/* Loading Skeleton (Responsive 4 / 3 / 2 / 1 Cards) */}
+          {loading && (
+            <div className="mt-5 grid grid-cols-1 min-[520px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5">
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="min-h-[144px] bg-card border border-hairline rounded-[22px] p-3.5 animate-pulse flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-2">
+                    <div className="h-4 w-36 bg-raised rounded-[6px]" />
+                    <div className="h-3 w-full bg-raised/75 rounded-[6px]" />
+                    <div className="h-3 w-2/3 bg-raised/65 rounded-[6px]" />
+                  </div>
+                  <div className="pt-2 border-t border-hairline flex items-center justify-between">
+                    <div className="h-3 w-24 bg-raised/80 rounded-[6px]" />
+                    <div className="h-3 w-12 bg-raised/60 rounded-[6px]" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Load Error */}
+          {!loading && loadError && (
+            <div className="mt-5 bg-card border border-hairline rounded-[24px] p-8 text-center">
+              <p className="text-sm text-danger mb-4">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => void fetchResources(isAdmin)}
+                className="motion-press pad-btn-md min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer"
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          {/* Empty State */}
+          {!loading && !loadError && filteredResources.length === 0 && (
+            <div className="mt-5 bg-card border border-hairline rounded-[24px] p-10 text-center">
+              <p className="text-sm font-medium text-ink mb-1">
+                No matching resources
+              </p>
+              <p className="text-sm text-ink-muted mb-5">
+                {aiMatchedIds === null && searchQuery.trim()
+                  ? 'No exact keyword matches — press Enter or click Ask AI to search by meaning.'
+                  : 'Try clearing your search or switching type, category, and pricing filters.'}
+              </p>
+              <div className="flex items-center justify-center gap-3">
+                {aiMatchedIds === null && searchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={handleTriggerAISearch}
+                    disabled={aiSearching}
+                    className="motion-press pad-btn-md inline-flex items-center gap-1.5 min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{aiSearching ? 'Searching…' : 'Ask AI'}</span>
+                  </button>
+                )}
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="motion-press pad-btn-md min-h-[42px] text-xs font-medium text-ink border border-hairline-strong bg-card rounded-[10px] hover:bg-raised cursor-pointer"
+                  >
+                    Reset filters
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Active Directory View: Grid (2-col), Table, or Index */}
+          {!loading && !loadError && filteredResources.length > 0 && (
+            <ErrorBoundary onReset={resetFilters}>
+              {viewMode === 'table' ? (
+                <div className="mt-4">
+                  <Suspense fallback={<ViewLoadingFallback />}>
+                    <ResourceTable
+                      items={filteredResources}
+                      isAdmin={isAdmin}
+                      selectedCategory={selectedCategory}
+                      selectedTag={selectedTag}
+                      onTagClick={(tag) =>
+                        setSelectedTag((prev) => (prev === tag ? null : tag))
+                      }
+                      onInspect={openInspectOverlay}
+                      onEdit={(target) => {
+                        setEditingItem(target);
+                        setModalOpen(true);
+                      }}
+                      onDelete={handleDeleteResource}
+                    />
+                  </Suspense>
                 </div>
               ) : viewMode === 'index' ? (
                 <div className="mt-5">
-                  <ResourceCategoryGrid
-                    items={filteredResources}
-                    onInspect={openInspectOverlay}
-                  />
+                  <Suspense fallback={<ViewLoadingFallback />}>
+                    <ResourceCategoryGrid
+                      items={filteredResources}
+                      onInspect={openInspectOverlay}
+                    />
+                  </Suspense>
                 </div>
               ) : (
-                <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 auto-rows-fr">
+                <div className="mt-5 grid grid-cols-1 min-[520px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5">
                   {filteredResources.map((item) => (
                     <ResourceCard
                       key={item.id}
@@ -761,50 +1151,70 @@ function DirectoryApp() {
                     />
                   ))}
                 </div>
-              ))}
+              )}
+            </ErrorBoundary>
+          )}
         </main>
       </div>
 
       {/* 6. Detail Overlay & Add/Edit Dialog */}
-      <ResourceDetailModal
-        item={inspectingItem}
-        isAdmin={isAdmin}
-        isCategoryHighlighted={
-          Boolean(inspectingItem) &&
-          selectedCategory !== 'All' &&
-          selectedCategory === inspectingItem?.category
-        }
-        selectedTag={selectedTag}
-        onClose={() => closeInspectOverlay(true)}
-        onTagClick={(tag) =>
-          setSelectedTag((prev) => (prev === tag ? null : tag))
-        }
-        onEdit={(target) => {
-          closeInspectOverlay(false);
-          setEditingItem(target);
-          setModalOpen(true);
-        }}
-      />
+      {inspectingItem && (
+        <ErrorBoundary onReset={() => closeInspectOverlay(false)}>
+          <Suspense fallback={null}>
+            <ResourceDetailModal
+              item={inspectingItem}
+              isAdmin={isAdmin}
+              isCategoryHighlighted={
+                selectedCategory !== 'All' &&
+                selectedCategory === inspectingItem.category
+              }
+              selectedTag={selectedTag}
+              onClose={() => closeInspectOverlay(true)}
+              onTagClick={(tag) =>
+                setSelectedTag((prev) => (prev === tag ? null : tag))
+              }
+              onEdit={(target) => {
+                closeInspectOverlay(false);
+                setEditingItem(target);
+                setModalOpen(true);
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
-      <ResourceModal
-        open={modalOpen}
-        editingItem={editingItem}
-        existingResources={resources}
-        onClose={() => {
-          setModalOpen(false);
-          setEditingItem(null);
-        }}
-        onSave={handleSaveResource}
-        onClassify={handleClassifyResource}
-      />
+      {modalOpen && (
+        <ErrorBoundary
+          onReset={() => {
+            setModalOpen(false);
+            setEditingItem(null);
+          }}
+        >
+          <Suspense fallback={null}>
+            <ResourceModal
+              open={modalOpen}
+              editingItem={editingItem}
+              existingResources={resources}
+              onClose={() => {
+                setModalOpen(false);
+                setEditingItem(null);
+              }}
+              onSave={handleSaveResource}
+              onClassify={handleClassifyResource}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
     </div>
   );
 }
 
 export default function App() {
   return (
-    <AuthProvider>
-      <DirectoryApp />
-    </AuthProvider>
+    <ErrorBoundary fallbackTitle="Unable to display Curated Index">
+      <AuthProvider>
+        <DirectoryApp />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

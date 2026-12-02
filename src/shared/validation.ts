@@ -1,13 +1,38 @@
 import {
   CATEGORIES,
+  FONT_SOURCES,
   ITEM_TYPES,
   PRICING_OPTIONS,
+  type FontSource,
   type ResourceCategory,
   type ResourceItemType,
   type ResourceMeta,
   type ResourcePricing,
 } from './constants.ts';
 import { normalizeTags } from './tags.ts';
+
+export const RESOURCE_LIMITS = {
+  titleMax: 160,
+  descriptionMax: 500,
+  urlMax: 2048,
+  contentMax: 20_000,
+  tagMaxCount: 4,
+  fontMax: 60,
+  fontStylesheetMax: 512,
+  aestheticMax: 60,
+  sampleTextMax: 120,
+  frameworkMax: 40,
+  paletteMaxCount: 8,
+} as const;
+
+const ALLOWED_FONT_HOSTS = new Set([
+  'fonts.googleapis.com',
+  'fonts.bunny.net',
+  'api.fontshare.com',
+  'use.typekit.net',
+  'p.typekit.net',
+  'rsms.me',
+]);
 
 export interface ValidatedResourcePayload {
   itemType: ResourceItemType;
@@ -55,21 +80,63 @@ export function normalizeHexColors(raw: string | string[]): string[] {
         result.push(expanded);
       }
     }
-    if (result.length >= 8) break;
+    if (result.length >= RESOURCE_LIMITS.paletteMaxCount) break;
   }
 
   return result;
 }
 
 /**
- * Allowlists safe Google Font family characters (letters, digits, spaces, hyphens, dots).
+ * Allowlists safe web font family characters (letters, digits, spaces, hyphens, underscores, dots).
  */
 export function sanitizeFontFamily(raw: string): string {
   return raw
-    .replace(/[^a-zA-Z0-9\s\-.]/g, '')
+    .replace(/[^a-zA-Z0-9\s\-._]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 60);
+    .slice(0, RESOURCE_LIMITS.fontMax);
+}
+
+/**
+ * Normalizes Adobe Fonts (Typekit) kit IDs or allowlisted HTTPS foundry stylesheet URLs.
+ * Rejects non-HTTPS or unapproved external hosts to prevent unsafe CSS injection.
+ */
+export function normalizeFontStylesheetUrl(
+  raw: string | undefined | null,
+  source?: FontSource
+): string | null {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return null;
+
+  // Support bare Adobe Fonts project/kit IDs (e.g. "abc1def") cleanly
+  if (
+    (source === 'adobe' || !trimmed.includes('/')) &&
+    /^[a-zA-Z0-9]{4,16}$/.test(trimmed)
+  ) {
+    return `https://use.typekit.net/${trimmed}.css`;
+  }
+
+  if (trimmed.length > RESOURCE_LIMITS.fontStylesheetMax) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const isAllowed =
+      ALLOWED_FONT_HOSTS.has(host) ||
+      host.endsWith('.typekit.net') ||
+      host.endsWith('.fontshare.com');
+    if (!isAllowed) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
 }
 
 function validateHttpUrl(
@@ -80,6 +147,12 @@ function validateHttpUrl(
   if (!raw) {
     return { ok: true, value: null };
   }
+  if (raw.length > RESOURCE_LIMITS.urlMax) {
+    return {
+      ok: false,
+      error: `${fieldLabel} is too long (max ${RESOURCE_LIMITS.urlMax.toLocaleString()} characters).`,
+    };
+  }
   try {
     const parsed = new URL(raw);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -88,7 +161,14 @@ function validateHttpUrl(
         error: `${fieldLabel} must start with http:// or https://.`,
       };
     }
-    return { ok: true, value: parsed.toString() };
+    const normalized = parsed.toString();
+    if (normalized.length > RESOURCE_LIMITS.urlMax) {
+      return {
+        ok: false,
+        error: `${fieldLabel} is too long (max ${RESOURCE_LIMITS.urlMax.toLocaleString()} characters).`,
+      };
+    }
+    return { ok: true, value: normalized };
   } catch {
     return {
       ok: false,
@@ -110,17 +190,46 @@ export function sanitizeResourceMeta(raw: unknown): ResourceMeta | null {
       typeof obj.bodyFont === 'string' ? sanitizeFontFamily(obj.bodyFont) : '';
     if (!headingFont && !bodyFont) return null;
 
+    const rawSource =
+      typeof obj.source === 'string' &&
+      (FONT_SOURCES as readonly string[]).includes(obj.source)
+        ? (obj.source as FontSource)
+        : undefined;
+
+    const stylesheetUrl =
+      typeof obj.stylesheetUrl === 'string'
+        ? normalizeFontStylesheetUrl(obj.stylesheetUrl, rawSource)
+        : null;
+
+    const inferredSource: FontSource | undefined =
+      rawSource ??
+      (stylesheetUrl?.includes('typekit.net')
+        ? 'adobe'
+        : stylesheetUrl?.includes('fontshare.com')
+          ? 'fontshare'
+          : stylesheetUrl?.includes('fonts.bunny.net')
+            ? 'bunny'
+            : stylesheetUrl
+              ? 'custom'
+              : undefined);
+
     const aesthetic =
       typeof obj.aesthetic === 'string'
-        ? obj.aesthetic.trim().slice(0, 60)
+        ? obj.aesthetic.trim().slice(0, RESOURCE_LIMITS.aestheticMax)
         : '';
     const sampleText =
       typeof obj.sampleText === 'string'
-        ? obj.sampleText.trim().slice(0, 120)
+        ? obj.sampleText.trim().slice(0, RESOURCE_LIMITS.sampleTextMax)
         : '';
 
     return {
       kind: 'font_pairing',
+      ...(inferredSource && inferredSource !== 'google'
+        ? { source: inferredSource }
+        : rawSource
+          ? { source: rawSource }
+          : {}),
+      ...(stylesheetUrl ? { stylesheetUrl } : {}),
       headingFont: headingFont || bodyFont,
       bodyFont: bodyFont || headingFont,
       ...(aesthetic ? { aesthetic } : {}),
@@ -146,7 +255,7 @@ export function sanitizeResourceMeta(raw: unknown): ResourceMeta | null {
   if (obj.kind === 'component') {
     const framework =
       typeof obj.framework === 'string' && obj.framework.trim()
-        ? obj.framework.trim().slice(0, 40)
+        ? obj.framework.trim().slice(0, RESOURCE_LIMITS.frameworkMax)
         : 'Tailwind';
     return {
       kind: 'component',
@@ -176,16 +285,19 @@ export function validateResourcePayload(
   }
 
   const title = typeof body.title === 'string' ? body.title.trim() : '';
-  if (!title || title.length > 160) {
-    return { ok: false, error: 'Title is required (max 160 characters).' };
+  if (!title || title.length > RESOURCE_LIMITS.titleMax) {
+    return {
+      ok: false,
+      error: `Title is required (max ${RESOURCE_LIMITS.titleMax} characters).`,
+    };
   }
 
   const description =
     typeof body.description === 'string' ? body.description.trim() : '';
-  if (!description || description.length > 500) {
+  if (!description || description.length > RESOURCE_LIMITS.descriptionMax) {
     return {
       ok: false,
-      error: 'Description is required (max 500 characters).',
+      error: `Description is required (max ${RESOURCE_LIMITS.descriptionMax} characters).`,
     };
   }
 
@@ -208,10 +320,10 @@ export function validateResourcePayload(
   if (Array.isArray(body.tags)) {
     tags = normalizeTags(
       body.tags.filter((t): t is string => typeof t === 'string'),
-      4
+      RESOURCE_LIMITS.tagMaxCount
     );
   } else if (typeof body.tags === 'string') {
-    tags = normalizeTags(body.tags, 4);
+    tags = normalizeTags(body.tags, RESOURCE_LIMITS.tagMaxCount);
   }
 
   const checkedUrl = validateHttpUrl(body.url, 'URL');
@@ -241,6 +353,12 @@ export function validateResourcePayload(
   }
 
   const rawContent = typeof body.content === 'string' ? body.content.trim() : '';
+  if (rawContent.length > RESOURCE_LIMITS.contentMax) {
+    return {
+      ok: false,
+      error: `Content is too long (max ${RESOURCE_LIMITS.contentMax.toLocaleString()} characters).`,
+    };
+  }
   const content = rawContent ? rawContent : null;
 
   if (itemType === 'prompt' && !content) {

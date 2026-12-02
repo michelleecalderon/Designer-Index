@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import {
   CATEGORIES,
+  FONT_SOURCES,
   ITEM_TYPES,
   PRICING_OPTIONS,
   type ResourceCategory,
@@ -9,8 +10,28 @@ import {
   type ResourcePricing,
 } from '../shared/constants.ts';
 import { normalizeTags } from '../shared/tags.ts';
-import { sanitizeResourceMeta } from '../shared/validation.ts';
+import { RESOURCE_LIMITS, sanitizeResourceMeta } from '../shared/validation.ts';
 import type { UrlMetadataResult } from './url-metadata.ts';
+
+const AI_CLASSIFY_TIMEOUT_MS = 15_000;
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export interface ClassifiedResource {
   item_type: ResourceItemType;
@@ -96,10 +117,11 @@ export async function classifyResourceInput(
     );
   }
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.1-flash-lite',
-    contents: contextParts.join('\n\n'),
-    config: {
+  const response = await withTimeout(
+    ai.models.generateContent({
+      model: 'gemini-3.1-flash-lite',
+      contents: contextParts.join('\n\n'),
+      config: {
       systemInstruction:
         'You classify pasted inputs into a personal designer workbench directory.\n' +
         'Rules:\n' +
@@ -110,7 +132,7 @@ export async function classifyResourceInput(
         `- Choose pricing strictly from: ${PRICING_OPTIONS.join(', ')} (use "N/A" for prompts, notes, font pairings, palettes, or component snippets; "Free" for open-source repos unless paid).\n` +
         '- Return 2 to 4 short lowercase atomic tags (no # prefix). Prefer reusing matching tags from EXISTING_DIRECTORY_TAGS. Avoid compound variants like "layout-tips".\n' +
         '- Structured enrichment (meta_kind):\n' +
-        '  * If the input describes a font pairing (e.g. "Instrument Serif + DM Sans"), set meta_kind="font_pairing", heading_font, body_font, font_aesthetic (e.g. "Editorial", "Modern SaaS", "Vintage"), and category="Fonts".\n' +
+        '  * If the input describes a font pairing (e.g. "Instrument Serif + DM Sans" or Adobe Fonts / Typekit / Fontshare families), set meta_kind="font_pairing", heading_font, body_font, font_source ("google", "adobe", "fontshare", "bunny", or "custom"), optional font_stylesheet_url (e.g. Typekit CSS URL or kit ID if provided), font_aesthetic (e.g. "Editorial", "Modern SaaS", "Vintage"), and category="Fonts".\n' +
         '  * If the input lists hex colors (e.g. "#F7F4EE, #1F1B16, #D9363E"), set meta_kind="palette", palette_colors (uppercase #RRGGBB array), and category="Color Palettes".\n' +
         '  * If the input contains reusable UI component code (CSS, Tailwind, React, animation), set meta_kind="component", component_framework (e.g. "Tailwind", "CSS", "React"), and place the cleaned code in content.\n' +
         '  * Otherwise set meta_kind="none".\n' +
@@ -165,13 +187,23 @@ export async function classifyResourceInput(
             enum: ['none', 'font_pairing', 'palette', 'component'],
             description: 'Optional rich designer preview preset.',
           },
+          font_source: {
+            type: Type.STRING,
+            enum: [...FONT_SOURCES],
+            description: 'Font foundry source when meta_kind is font_pairing.',
+          },
+          font_stylesheet_url: {
+            type: Type.STRING,
+            description:
+              'Optional Typekit project ID or HTTPS foundry stylesheet URL when provided.',
+          },
           heading_font: {
             type: Type.STRING,
-            description: 'Google Font family for headings when meta_kind is font_pairing.',
+            description: 'Font family for headings when meta_kind is font_pairing.',
           },
           body_font: {
             type: Type.STRING,
-            description: 'Google Font family for body copy when meta_kind is font_pairing.',
+            description: 'Font family for body copy when meta_kind is font_pairing.',
           },
           font_aesthetic: {
             type: Type.STRING,
@@ -201,14 +233,22 @@ export async function classifyResourceInput(
         ],
       },
     },
-  });
+    }),
+    AI_CLASSIFY_TIMEOUT_MS,
+    'AI classification timed out. Please try again or fill the fields manually.'
+  );
 
   const text = response.text?.trim();
   if (!text) {
     throw new Error('Gemini returned an empty classification response.');
   }
 
-  const parsed = JSON.parse(text) as Record<string, unknown>;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error('AI returned an unreadable classification. Please try again.');
+  }
 
   let item_type: ResourceItemType =
     typeof parsed.item_type === 'string' &&
@@ -241,26 +281,28 @@ export async function classifyResourceInput(
       )
     : [];
 
-  const title =
+  const title = (
     typeof parsed.title === 'string' && parsed.title.trim()
       ? parsed.title.trim()
-      : urlMeta.title || 'Untitled Resource';
+      : urlMeta.title || 'Untitled Resource'
+  ).slice(0, RESOURCE_LIMITS.titleMax);
 
-  const description =
+  const description = (
     typeof parsed.description === 'string' && parsed.description.trim()
       ? parsed.description.trim()
-      : 'Curated resource added via Magic Paste.';
+      : 'Curated resource added via Magic Paste.'
+  ).slice(0, RESOURCE_LIMITS.descriptionMax);
 
   let rawUrl =
     typeof parsed.url === 'string' && parsed.url.trim()
-      ? parsed.url.trim()
+      ? parsed.url.trim().slice(0, RESOURCE_LIMITS.urlMax)
       : urlMeta.isUrl && !isGitHubRepoUrl(urlMeta.normalizedUrl)
         ? urlMeta.normalizedUrl
         : null;
 
   let rawRepoUrl =
     typeof parsed.repo_url === 'string' && parsed.repo_url.trim()
-      ? parsed.repo_url.trim()
+      ? parsed.repo_url.trim().slice(0, RESOURCE_LIMITS.urlMax)
       : urlMeta.isUrl && isGitHubRepoUrl(urlMeta.normalizedUrl)
         ? urlMeta.normalizedUrl
         : null;
@@ -278,13 +320,15 @@ export async function classifyResourceInput(
 
   const rawContent =
     typeof parsed.content === 'string' && parsed.content.trim()
-      ? parsed.content.trim()
+      ? parsed.content.trim().slice(0, RESOURCE_LIMITS.contentMax)
       : null;
 
   let candidateMeta: Record<string, unknown> | null = null;
   if (parsed.meta_kind === 'font_pairing') {
     candidateMeta = {
       kind: 'font_pairing',
+      source: parsed.font_source,
+      stylesheetUrl: parsed.font_stylesheet_url,
       headingFont: parsed.heading_font,
       bodyFont: parsed.body_font,
       aesthetic: parsed.font_aesthetic,

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
-import { getGoogleFontsBrowseUrl, loadGoogleFonts } from '../utils/fonts.ts';
+import { getFontSourceInfo, loadFontPairing } from '../utils/fonts.ts';
 import {
   getFaviconUrl,
   getHostname,
@@ -46,6 +46,8 @@ export function ResourceDetailModal({
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [faviconFailed, setFaviconFailed] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const copyHexTimerRef = useRef<number | null>(null);
 
   const fontMeta = item?.meta?.kind === 'font_pairing' ? item.meta : null;
   const paletteMeta = item?.meta?.kind === 'palette' ? item.meta : null;
@@ -65,7 +67,7 @@ export function ResourceDetailModal({
 
   useEffect(() => {
     if (fontMeta) {
-      loadGoogleFonts([fontMeta.headingFont, fontMeta.bodyFont]);
+      loadFontPairing(fontMeta);
     }
   }, [fontMeta]);
 
@@ -80,6 +82,17 @@ export function ResourceDetailModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [item, onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      if (copyHexTimerRef.current !== null) {
+        window.clearTimeout(copyHexTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!item) return null;
 
@@ -114,13 +127,19 @@ export function ResourceDetailModal({
     if (!textToCopy) return;
     await copyText(textToCopy);
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
   };
 
   const handleCopyHex = async (hex: string) => {
     await copyText(hex);
     setCopiedHex(hex);
-    window.setTimeout(() => {
+    if (copyHexTimerRef.current !== null) {
+      window.clearTimeout(copyHexTimerRef.current);
+    }
+    copyHexTimerRef.current = window.setTimeout(() => {
       setCopiedHex((prev) => (prev === hex ? null : prev));
     }, 1800);
   };
@@ -137,9 +156,11 @@ export function ResourceDetailModal({
     return 'Note';
   };
 
+  const fontSourceInfo = fontMeta ? getFontSourceInfo(fontMeta) : null;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 backdrop-blur-[1px] p-4 sm:p-6"
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-ink/45 backdrop-blur-[1px] p-4 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="resource-detail-title"
@@ -147,7 +168,7 @@ export function ResourceDetailModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[86vh] flex flex-col bg-card border border-ink/20 rounded-[24px] overflow-hidden shadow-[0_20px_50px_-18px_rgba(31,27,22,0.28)]">
+      <div className="animate-modal-in w-full max-w-2xl max-h-[86vh] flex flex-col bg-card border border-ink/20 rounded-[24px] overflow-hidden shadow-[0_20px_50px_-18px_rgba(31,27,22,0.28)]">
         {/* Top Overlay Header */}
         <div className="px-6 sm:px-7 pt-6 pb-5 border-b border-hairline flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -173,6 +194,8 @@ export function ResourceDetailModal({
                       <img
                         src={faviconUrl}
                         alt=""
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={() => setFaviconFailed(true)}
                         className="w-5 h-5 object-contain"
@@ -224,8 +247,8 @@ export function ResourceDetailModal({
             {item.description}
           </p>
 
-          {/* Font Pairing Specimen + Notes + Google Fonts Source Link */}
-          {fontMeta && (
+          {/* Font Pairing Specimen + Notes + Multi-Foundry Source Link */}
+          {fontMeta && fontSourceInfo && (
             <div className="py-5 border-y border-hairline space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                 <span>
@@ -241,9 +264,10 @@ export function ResourceDetailModal({
                     {fontMeta.bodyFont}
                   </strong>
                 </span>
-                {fontMeta.aesthetic && (
-                  <span className="text-xs text-ink-muted">{fontMeta.aesthetic}</span>
-                )}
+                <span className="text-xs text-ink-muted">
+                  {fontSourceInfo.sourceLabel}
+                  {fontMeta.aesthetic ? ` · ${fontMeta.aesthetic}` : ''}
+                </span>
               </div>
 
               <div>
@@ -276,15 +300,12 @@ export function ResourceDetailModal({
 
               <div>
                 <a
-                  href={
-                    safeHref ??
-                    getGoogleFontsBrowseUrl(fontMeta.headingFont, fontMeta.bodyFont)
-                  }
+                  href={safeHref ?? fontSourceInfo.browseUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[38px] text-xs font-medium bg-raised/75 border border-hairline-strong hover:border-ink text-ink rounded-[10px]"
                 >
-                  <span>Inspect on Google Fonts</span>
+                  <span>{fontSourceInfo.actionLabel}</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               </div>

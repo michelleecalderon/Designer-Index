@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  normalizeFontStylesheetUrl,
   normalizeHexColors,
   sanitizeFontFamily,
   sanitizeResourceMeta,
@@ -149,5 +150,102 @@ describe('Payload validation and normalization', () => {
       meta: { kind: 'component', framework: 'Tailwind' },
     });
     assert.equal(validComponent.ok, true);
+  });
+
+  it('enforces maximum field length bounds on URL, content, title, and description', () => {
+    const oversizedUrl = `https://example.com/${'a'.repeat(2050)}`;
+    const badUrl = validateResourcePayload({
+      itemType: 'link',
+      title: 'Oversized URL',
+      description: 'Checks URL length safeguard.',
+      category: 'Design Tools',
+      pricing: 'Free',
+      url: oversizedUrl,
+    });
+    assert.equal(badUrl.ok, false);
+
+    const oversizedRepoUrl = `https://github.com/acme/${'r'.repeat(2050)}`;
+    const badRepoUrl = validateResourcePayload({
+      itemType: 'repo',
+      title: 'Oversized Repo URL',
+      description: 'Checks repo URL length safeguard.',
+      category: 'AI Tools',
+      pricing: 'Free',
+      repoUrl: oversizedRepoUrl,
+    });
+    assert.equal(badRepoUrl.ok, false);
+
+    const oversizedContent = 'x'.repeat(20_001);
+    const badContent = validateResourcePayload({
+      itemType: 'prompt',
+      title: 'Oversized Prompt',
+      description: 'Checks content length safeguard.',
+      category: 'Prompts',
+      pricing: 'N/A',
+      content: oversizedContent,
+    });
+    assert.equal(badContent.ok, false);
+
+    const badTitle = validateResourcePayload({
+      itemType: 'note',
+      title: 'T'.repeat(161),
+      description: 'Checks title length safeguard.',
+      category: 'Other',
+      pricing: 'N/A',
+    });
+    assert.equal(badTitle.ok, false);
+
+    const badDescription = validateResourcePayload({
+      itemType: 'note',
+      title: 'Valid Title',
+      description: 'D'.repeat(501),
+      category: 'Other',
+      pricing: 'N/A',
+    });
+    assert.equal(badDescription.ok, false);
+  });
+
+  it('normalizes Adobe Fonts kit IDs and rejects unapproved or non-HTTPS font stylesheets', () => {
+    assert.equal(
+      normalizeFontStylesheetUrl('abc1def', 'adobe'),
+      'https://use.typekit.net/abc1def.css'
+    );
+    assert.equal(
+      normalizeFontStylesheetUrl('https://use.typekit.net/xyz9abc.css', 'adobe'),
+      'https://use.typekit.net/xyz9abc.css'
+    );
+    assert.equal(
+      normalizeFontStylesheetUrl('https://api.fontshare.com/v2/css?f[]=satoshi@400', 'fontshare'),
+      'https://api.fontshare.com/v2/css?f[]=satoshi@400'
+    );
+    assert.equal(
+      normalizeFontStylesheetUrl('http://use.typekit.net/abc1def.css', 'adobe'),
+      null
+    );
+    assert.equal(
+      normalizeFontStylesheetUrl('javascript:alert(1)', 'custom'),
+      null
+    );
+    assert.equal(
+      normalizeFontStylesheetUrl('https://evil.example.com/font.css', 'custom'),
+      null
+    );
+
+    const adobeMeta = sanitizeResourceMeta({
+      kind: 'font_pairing',
+      source: 'adobe',
+      stylesheetUrl: 'klt4mnp',
+      headingFont: 'futura-pt',
+      bodyFont: 'source-sans-3',
+      aesthetic: 'Geometric Swiss',
+    });
+    assert.deepEqual(adobeMeta, {
+      kind: 'font_pairing',
+      source: 'adobe',
+      stylesheetUrl: 'https://use.typekit.net/klt4mnp.css',
+      headingFont: 'futura-pt',
+      bodyFont: 'source-sans-3',
+      aesthetic: 'Geometric Swiss',
+    });
   });
 });

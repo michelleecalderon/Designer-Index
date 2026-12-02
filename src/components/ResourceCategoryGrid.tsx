@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Code2,
@@ -52,6 +52,12 @@ function IndexItemRow({ item, onInspect }: IndexItemRowProps) {
     }
   };
 
+  useEffect(() => {
+    return () => {
+      clearCloseTimer();
+    };
+  }, []);
+
   const updatePopoverPlacement = () => {
     const el = rowRef.current;
     if (!el) return;
@@ -79,6 +85,8 @@ function IndexItemRow({ item, onInspect }: IndexItemRowProps) {
         <img
           src={faviconUrl}
           alt=""
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFaviconFailed(true)}
           className="w-4 h-4 object-contain shrink-0 rounded-[2px]"
@@ -177,7 +185,7 @@ function IndexItemRow({ item, onInspect }: IndexItemRowProps) {
             openAbove ? 'bottom-full pb-1.5' : 'top-full pt-1.5'
           } w-[284px] z-40`}
         >
-          <div className="bg-card border border-ink/20 rounded-[16px] p-3 shadow-[0_14px_30px_-12px_rgba(31,27,22,0.22)]">
+          <div className="animate-popover-in bg-card border border-ink/20 rounded-[16px] p-3 shadow-[0_14px_30px_-12px_rgba(31,27,22,0.22)]">
             {hostname && (
               <p className="text-[11px] text-ink-muted truncate mb-1 px-0.5">
                 {hostname}
