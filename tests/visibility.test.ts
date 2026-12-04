@@ -33,6 +33,7 @@ const SAMPLE_ITEMS = [
     content: null,
     meta: null,
     isPublic: true,
+    usageCount: 0,
   },
   {
     id: 2,
@@ -47,6 +48,7 @@ const SAMPLE_ITEMS = [
     content: 'Secret internal notes.',
     meta: null,
     isPublic: false,
+    usageCount: 0,
   },
 ];
 
@@ -90,6 +92,18 @@ describe('Private-resource visibility isolation', () => {
         matchedIds: catalog.map((item) => item.id),
         summary: `Matched ${catalog.length} items.`,
       }),
+      incrementResourceUsage: async (id, includePrivate) => {
+        const target = SAMPLE_ITEMS.find(
+          (item) => item.id === id && (includePrivate || item.isPublic)
+        );
+        if (!target) return null;
+        target.usageCount += 1;
+        return {
+          id: target.id,
+          usageCount: target.usageCount,
+          lastUsedAt: '2026-12-04T22:10:00.000Z',
+        };
+      },
     });
 
     server = http.createServer(app);
@@ -187,5 +201,48 @@ describe('Private-resource visibility isolation', () => {
     assert.deepEqual(adminSearchBody.matchedIds, [1, 2]);
     assert.deepEqual(searchScopeCalls[1], { includePrivate: true });
     assert.equal(cacheWrites, 1);
+  });
+
+  it('tracks usage on public resources and blocks private usage increments for non-admins', async () => {
+    const invalidRes = await fetch(`${baseUrl}/api/resources/not-a-number/use`, {
+      method: 'POST',
+    });
+    assert.equal(invalidRes.status, 400);
+
+    const publicUseRes = await fetch(`${baseUrl}/api/resources/1/use`, {
+      method: 'POST',
+    });
+    assert.equal(publicUseRes.status, 200);
+    const publicUseBody = (await publicUseRes.json()) as {
+      id: number;
+      usageCount: number;
+      lastUsedAt: string | null;
+    };
+    assert.equal(publicUseBody.id, 1);
+    assert.equal(publicUseBody.usageCount, 1);
+    assert.ok(publicUseBody.lastUsedAt);
+
+    const anonPrivateRes = await fetch(`${baseUrl}/api/resources/2/use`, {
+      method: 'POST',
+    });
+    assert.equal(anonPrivateRes.status, 404);
+
+    const nonAdminPrivateRes = await fetch(`${baseUrl}/api/resources/2/use`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer non-admin-token' },
+    });
+    assert.equal(nonAdminPrivateRes.status, 404);
+
+    const adminPrivateRes = await fetch(`${baseUrl}/api/resources/2/use`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer admin-token' },
+    });
+    assert.equal(adminPrivateRes.status, 200);
+    const adminPrivateBody = (await adminPrivateRes.json()) as {
+      id: number;
+      usageCount: number;
+    };
+    assert.equal(adminPrivateBody.id, 2);
+    assert.equal(adminPrivateBody.usageCount, 1);
   });
 });

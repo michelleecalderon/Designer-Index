@@ -31,6 +31,7 @@ import {
   type ViewMode,
 } from './components/DirectoryToolbar.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { MostUsedCarousel } from './components/MostUsedCarousel.tsx';
 import { ResourceCard } from './components/ResourceCard.tsx';
 import type { ClassifiedDraft, ResourceFormValues } from './components/ResourceModal.tsx';
 import { ThemeSwitch } from './components/ThemeSwitch.tsx';
@@ -45,6 +46,7 @@ import {
 import {
   DEFAULT_SORT_OPTION,
   parseSortOption,
+  selectMostUsedResources,
   sortResources,
   type SortOption,
 } from './shared/sort.ts';
@@ -159,13 +161,69 @@ function DirectoryApp() {
   const searchAbortRef = useRef<AbortController | null>(null);
   const wasAdminRef = useRef(false);
 
+  const trackResourceUsage = useCallback(
+    (item: ResourceItem) => {
+      const nowIso = new Date().toISOString();
+      setResources((prev) =>
+        prev.map((row) =>
+          row.id === item.id
+            ? {
+                ...row,
+                usageCount: (row.usageCount ?? 0) + 1,
+                lastUsedAt: nowIso,
+              }
+            : row
+        )
+      );
+
+      void (async () => {
+        try {
+          const headers: Record<string, string> = {};
+          if (isAdmin) {
+            const token = await getToken();
+            if (token) {
+              headers.Authorization = `Bearer ${token}`;
+            }
+          }
+          const updated = await fetchJsonWithTimeout<{
+            id: number;
+            usageCount: number;
+            lastUsedAt: string | null;
+          }>(`/api/resources/${item.id}/use`, {
+            method: 'POST',
+            headers,
+            keepalive: true,
+            timeoutMs: 8_000,
+          });
+          if (typeof updated?.usageCount === 'number') {
+            setResources((prev) =>
+              prev.map((row) =>
+                row.id === item.id
+                  ? {
+                      ...row,
+                      usageCount: Math.max(row.usageCount ?? 0, updated.usageCount),
+                      lastUsedAt: updated.lastUsedAt ?? row.lastUsedAt,
+                    }
+                  : row
+              )
+            );
+          }
+        } catch {
+          // Usage tracking is non-blocking; local UI stays responsive on transient errors.
+        }
+      })();
+    },
+    [getToken, isAdmin]
+  );
+
   const openInspectOverlay = useCallback(
     (item: ResourceItem, triggerEl?: HTMLElement | null) => {
       inspectTriggerRef.current =
         triggerEl ?? (document.activeElement as HTMLElement | null);
       setInspectingItem(item);
+      trackResourceUsage(item);
     },
-    []
+    [trackResourceUsage]
   );
 
   const closeInspectOverlay = useCallback((restoreFocus = true) => {
@@ -668,6 +726,19 @@ function DirectoryApp() {
     return counts;
   }, [resources]);
 
+  const mostUsedResources = useMemo(
+    () => selectMostUsedResources(resources, 12),
+    [resources]
+  );
+
+  const activeInspectingItem = useMemo(
+    () =>
+      inspectingItem
+        ? resources.find((row) => row.id === inspectingItem.id) ?? inspectingItem
+        : null,
+    [inspectingItem, resources]
+  );
+
   const filteredResources = useMemo(() => {
     const aiRank =
       aiMatchedIds !== null
@@ -861,8 +932,19 @@ function DirectoryApp() {
         </header>
 
         {/* 2. Full-Width Directory Body directly below masthead */}
-        <main className="mt-6 sm:mt-7 min-w-0">
-          {/* 3. Primary Search + Category Dropdown + Type/Pricing/View Row */}
+        <main className="mt-5 sm:mt-6 min-w-0">
+          {/* Most-Used Compact Horizontal Snap Carousel above Search Bar */}
+          {!loadError && (
+            <MostUsedCarousel
+              items={mostUsedResources}
+              loading={loading}
+              selectedCategory={selectedCategory}
+              onInspect={openInspectOverlay}
+              onTrackVisit={trackResourceUsage}
+            />
+          )}
+
+          {/* 3. Primary Search + Streamlined Category/Sort/Filters/View Row */}
           <DirectoryToolbar
             searchInputRef={searchInputRef}
             searchQuery={searchQuery}
@@ -1154,6 +1236,7 @@ function DirectoryApp() {
                         setSelectedTag((prev) => (prev === tag ? null : tag))
                       }
                       onInspect={openInspectOverlay}
+                      onTrackVisit={trackResourceUsage}
                       onEdit={(target) => {
                         setEditingItem(target);
                         setModalOpen(true);
@@ -1174,6 +1257,7 @@ function DirectoryApp() {
                         setSelectedTag((prev) => (prev === tag ? null : tag))
                       }
                       onInspect={openInspectOverlay}
+                      onTrackVisit={trackResourceUsage}
                       onEdit={(target) => {
                         setEditingItem(target);
                         setModalOpen(true);
@@ -1207,6 +1291,7 @@ function DirectoryApp() {
                         setSelectedTag((prev) => (prev === tag ? null : tag))
                       }
                       onInspect={openInspectOverlay}
+                      onTrackVisit={trackResourceUsage}
                       onEdit={(target) => {
                         setEditingItem(target);
                         setModalOpen(true);
@@ -1222,21 +1307,22 @@ function DirectoryApp() {
       </div>
 
       {/* 6. Detail Overlay & Add/Edit Dialog */}
-      {inspectingItem && (
+      {activeInspectingItem && (
         <ErrorBoundary onReset={() => closeInspectOverlay(false)}>
           <Suspense fallback={null}>
             <ResourceDetailModal
-              item={inspectingItem}
+              item={activeInspectingItem}
               isAdmin={isAdmin}
               isCategoryHighlighted={
                 selectedCategory !== 'All' &&
-                selectedCategory === inspectingItem.category
+                selectedCategory === activeInspectingItem.category
               }
               selectedTag={selectedTag}
               onClose={() => closeInspectOverlay(true)}
               onTagClick={(tag) =>
                 setSelectedTag((prev) => (prev === tag ? null : tag))
               }
+              onTrackVisit={trackResourceUsage}
               onEdit={(target) => {
                 closeInspectOverlay(false);
                 setEditingItem(target);

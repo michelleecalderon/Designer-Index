@@ -65,6 +65,8 @@ export interface ResourceItem {
   content: string | null;
   meta: ResourceMeta | null;
   isPublic: boolean;
+  usageCount?: number;
+  lastUsedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

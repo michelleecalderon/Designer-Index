@@ -13,6 +13,7 @@ import {
   getAllResourcesForAdmin,
   getExistingTagVocabulary,
   getPublicResources,
+  incrementResourceUsage,
   updateResource,
   type ResourceWriteInput,
 } from './db/resources.ts';
@@ -72,6 +73,14 @@ export interface ApiAppDeps {
     input: Partial<ResourceWriteInput>
   ) => Promise<unknown | null>;
   deleteResource: (id: number) => Promise<{ id: number } | null>;
+  incrementResourceUsage: (
+    id: number,
+    includePrivate: boolean
+  ) => Promise<{
+    id: number;
+    usageCount: number;
+    lastUsedAt: Date | string | null;
+  } | null>;
   getOrCreateUser: (
     uid: string,
     email: string
@@ -110,6 +119,7 @@ const DEFAULT_DEPS: ApiAppDeps = {
   createResource,
   updateResource,
   deleteResource,
+  incrementResourceUsage,
   getOrCreateUser,
   getExistingTagVocabulary,
   checkAndRecordSearchRateLimit,
@@ -216,14 +226,7 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
     try {
       res.setHeader('Vary', 'Authorization');
       const admin = isAdminUser(req.user);
-      if (admin) {
-        res.setHeader('Cache-Control', 'no-store');
-      } else {
-        res.setHeader(
-          'Cache-Control',
-          'public, max-age=10, stale-while-revalidate=30'
-        );
-      }
+      res.setHeader('Cache-Control', 'no-store');
       const items = admin
         ? await deps.getAllResourcesForAdmin()
         : await deps.getPublicResources();
@@ -440,6 +443,37 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
       res.status(500).json({ error: 'Unable to update resource right now.' });
     }
   });
+
+  // Public (and Admin-aware) usage counter endpoint for tracking opens and visits.
+  app.post(
+    '/api/resources/:id/use',
+    attachOptionalAuth,
+    async (req: AuthRequest, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid resource ID.' });
+      }
+
+      const admin = isAdminUser(req.user);
+      try {
+        const updated = await deps.incrementResourceUsage(id, admin);
+        if (!updated) {
+          return res.status(404).json({ error: 'Resource not found.' });
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          id: updated.id,
+          usageCount: updated.usageCount,
+          lastUsedAt: updated.lastUsedAt,
+        });
+      } catch (error) {
+        console.error('Failed to increment resource usage:', error);
+        res
+          .status(500)
+          .json({ error: 'Unable to record resource usage right now.' });
+      }
+    }
+  );
 
   // Admin-only Delete endpoint (D in CRUD).
   app.delete('/api/resources/:id', requireAdmin, async (req: AuthRequest, res) => {

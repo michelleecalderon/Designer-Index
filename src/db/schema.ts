@@ -35,6 +35,8 @@ export const resources = pgTable(
     content: text('content'),
     meta: jsonb('meta').$type<ResourceMeta | null>(),
     isPublic: boolean('is_public').notNull().default(true),
+    usageCount: integer('usage_count').notNull().default(0),
+    lastUsedAt: timestamp('last_used_at'),
     userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -46,6 +48,13 @@ export const resources = pgTable(
       table.id
     ),
     index('resources_created_idx').on(table.createdAt, table.id),
+    index('resources_usage_idx').on(
+      table.isPublic,
+      table.usageCount,
+      table.lastUsedAt,
+      table.createdAt,
+      table.id
+    ),
   ]
 );
 

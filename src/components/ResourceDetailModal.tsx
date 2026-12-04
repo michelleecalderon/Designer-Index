@@ -25,6 +25,7 @@ interface ResourceDetailModalProps {
   selectedTag?: string | null;
   onClose: () => void;
   onTagClick?: (tag: string) => void;
+  onTrackVisit?: (item: ResourceItem) => void;
   onEdit?: (item: ResourceItem) => void;
 }
 
@@ -40,6 +41,7 @@ export function ResourceDetailModal({
   selectedTag = null,
   onClose,
   onTagClick,
+  onTrackVisit,
   onEdit,
 }: ResourceDetailModalProps) {
   const [copied, setCopied] = useState(false);
@@ -305,6 +307,7 @@ export function ResourceDetailModal({
                   href={safeHref ?? fontSourceInfo.browseUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => onTrackVisit?.(item)}
                   className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[38px] text-xs font-medium bg-raised/75 border border-hairline-strong hover:border-ink text-ink rounded-[10px]"
                 >
                   <span>{fontSourceInfo.actionLabel}</span>
@@ -456,6 +459,7 @@ export function ResourceDetailModal({
                   href={safeHref}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => onTrackVisit?.(item)}
                   className="motion-press pad-btn-md inline-flex items-center gap-2 min-h-[42px] text-xs font-medium bg-ink text-card-solid hover:bg-ink-secondary rounded-[10px]"
                 >
                   <span>Visit website</span>
@@ -467,6 +471,7 @@ export function ResourceDetailModal({
                   href={safeRepoHref}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => onTrackVisit?.(item)}
                   className={`motion-press pad-btn-md inline-flex items-center gap-2 min-h-[42px] text-xs font-medium rounded-[10px] ${
                     !safeHref
                       ? 'bg-ink text-card-solid hover:bg-ink-secondary'

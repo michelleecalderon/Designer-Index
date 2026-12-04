@@ -85,3 +85,26 @@ export function sortResources<
 
   return copy;
 }
+
+export function selectMostUsedResources<
+  T extends Pick<ResourceItem, 'id' | 'createdAt'> & {
+    usageCount?: number;
+    lastUsedAt?: string | null;
+  },
+>(items: readonly T[], limit = 10): T[] {
+  const copy = [...items];
+  copy.sort((a, b) => {
+    const usageDiff = (b.usageCount ?? 0) - (a.usageCount ?? 0);
+    if (usageDiff !== 0) return usageDiff;
+
+    const lastUsedDiff = toEpochMs(b.lastUsedAt) - toEpochMs(a.lastUsedAt);
+    if (lastUsedDiff !== 0) return lastUsedDiff;
+
+    const createdDiff = toEpochMs(b.createdAt) - toEpochMs(a.createdAt);
+    if (createdDiff !== 0) return createdDiff;
+
+    return b.id - a.id;
+  });
+
+  return copy.slice(0, Math.max(0, limit));
+}

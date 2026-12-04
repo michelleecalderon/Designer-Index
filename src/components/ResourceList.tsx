@@ -20,6 +20,7 @@ interface ResourceListProps {
   selectedTag?: string | null;
   onTagClick?: (tag: string) => void;
   onInspect?: (item: ResourceItem, triggerEl?: HTMLElement | null) => void;
+  onTrackVisit?: (item: ResourceItem) => void;
   onEdit?: (item: ResourceItem) => void;
   onDelete?: (id: number) => Promise<void>;
 }
@@ -90,6 +91,7 @@ function ListRow({
   selectedTag,
   onTagClick,
   onInspect,
+  onTrackVisit,
   onEdit,
   onDelete,
 }: {
@@ -100,6 +102,7 @@ function ListRow({
   selectedTag: string | null;
   onTagClick?: (tag: string) => void;
   onInspect?: (item: ResourceItem, triggerEl?: HTMLElement | null) => void;
+  onTrackVisit?: (item: ResourceItem) => void;
   onEdit?: (item: ResourceItem) => void;
   onDelete?: (id: number) => Promise<void>;
 }) {
@@ -414,6 +417,7 @@ function ListRow({
               href={safeRepoHref}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => onTrackVisit?.(item)}
               aria-label={`Open GitHub repository for ${item.title}`}
               className="motion-press px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary hover:text-ink bg-canvas/70 hover:bg-raised border border-hairline-strong rounded-[8px] whitespace-nowrap"
             >
@@ -427,6 +431,7 @@ function ListRow({
               href={safeHref}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => onTrackVisit?.(item)}
               aria-label={`Visit ${item.title} website`}
               className="motion-press px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-ink bg-canvas/70 hover:bg-raised border border-hairline-strong rounded-[8px] whitespace-nowrap"
             >
@@ -493,6 +498,7 @@ export function ResourceList({
   selectedTag = null,
   onTagClick,
   onInspect,
+  onTrackVisit,
   onEdit,
   onDelete,
 }: ResourceListProps) {
@@ -511,6 +517,7 @@ export function ResourceList({
             selectedTag={selectedTag}
             onTagClick={onTagClick}
             onInspect={onInspect}
+            onTrackVisit={onTrackVisit}
             onEdit={onEdit}
             onDelete={onDelete}
           />

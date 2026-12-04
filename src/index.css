@@ -195,6 +195,15 @@
   height: var(--control-h);
 }
 
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Seamless frosted surface utilities */
 .glass-surface {
   backdrop-filter: blur(14px);

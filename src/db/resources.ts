@@ -1,4 +1,4 @@
-import { desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import type { SearchableResource } from '../lib/ai-search.ts';
 import type { ResourceMeta } from '../shared/constants.ts';
 import { db } from './index.ts';
@@ -214,6 +214,35 @@ export async function deleteResource(id: number) {
   } catch (error) {
     console.error('Database delete failed (deleteResource):', error);
     throw new Error('Failed to delete resource.', { cause: error });
+  }
+}
+
+export async function incrementResourceUsage(
+  id: number,
+  includePrivate: boolean
+) {
+  try {
+    const condition = includePrivate
+      ? eq(resources.id, id)
+      : and(eq(resources.id, id), eq(resources.isPublic, true));
+
+    const [updated] = await db
+      .update(resources)
+      .set({
+        usageCount: sql`${resources.usageCount} + 1`,
+        lastUsedAt: new Date(),
+      })
+      .where(condition)
+      .returning({
+        id: resources.id,
+        usageCount: resources.usageCount,
+        lastUsedAt: resources.lastUsedAt,
+      });
+
+    return updated ?? null;
+  } catch (error) {
+    console.error('Database update failed (incrementResourceUsage):', error);
+    throw new Error('Failed to record resource usage.', { cause: error });
   }
 }
 

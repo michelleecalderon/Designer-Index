@@ -1,24 +1,34 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseSortOption, sortResources } from '../src/shared/sort.ts';
+import {
+  parseSortOption,
+  selectMostUsedResources,
+  sortResources,
+} from '../src/shared/sort.ts';
 
 describe('Resource sorting helpers', () => {
   const sample = [
     {
       id: 1,
       title: 'Beta Tool',
+      usageCount: 2,
+      lastUsedAt: '2026-03-01T10:00:00.000Z',
       createdAt: '2026-01-10T10:00:00.000Z',
       updatedAt: '2026-01-10T10:00:00.000Z',
     },
     {
       id: 2,
       title: 'alpha kit',
+      usageCount: 5,
+      lastUsedAt: '2026-02-20T10:00:00.000Z',
       createdAt: '2026-02-01T10:00:00.000Z',
       updatedAt: '2026-02-05T10:00:00.000Z',
     },
     {
       id: 3,
       title: 'Gamma System',
+      usageCount: 5,
+      lastUsedAt: '2026-03-04T10:00:00.000Z',
       createdAt: '2026-01-20T10:00:00.000Z',
       updatedAt: '2026-03-01T10:00:00.000Z',
     },
@@ -52,6 +62,17 @@ describe('Resource sorting helpers', () => {
     assert.deepEqual(
       sample.map((item) => item.id),
       before
+    );
+  });
+
+  it('ranks most-used resources by usageCount, then lastUsedAt, then createdAt', () => {
+    assert.deepEqual(
+      selectMostUsedResources(sample, 10).map((item) => item.id),
+      [3, 2, 1]
+    );
+    assert.deepEqual(
+      selectMostUsedResources(sample, 2).map((item) => item.id),
+      [3, 2]
     );
   });
 

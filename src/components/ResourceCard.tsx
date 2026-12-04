@@ -25,6 +25,7 @@ interface ResourceCardProps {
   selectedTag?: string | null;
   onTagClick?: (tag: string) => void;
   onInspect?: (item: ResourceItem, triggerEl?: HTMLElement | null) => void;
+  onTrackVisit?: (item: ResourceItem) => void;
   onEdit?: (item: ResourceItem) => void;
   onDelete?: (id: number) => Promise<void>;
 }
@@ -43,6 +44,7 @@ export function ResourceCard({
   selectedTag = null,
   onTagClick,
   onInspect,
+  onTrackVisit,
   onEdit,
   onDelete,
 }: ResourceCardProps) {
@@ -223,7 +225,10 @@ export function ResourceCard({
               href={safeRepoHref}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTrackVisit?.(item);
+              }}
               aria-label={`Open GitHub repository for ${item.title}`}
               title="Open GitHub repository"
               className="motion-press pad-btn-xs inline-flex items-center gap-1 text-[11px] text-ink-secondary hover:text-ink hover:bg-raised/85 border border-transparent hover:border-hairline rounded-[8px]"
@@ -238,7 +243,10 @@ export function ResourceCard({
               href={safeHref}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTrackVisit?.(item);
+              }}
               aria-label={`Visit ${item.title} website`}
               title={hostname ? `Visit ${hostname}` : safeHref}
               className="motion-press w-7 h-7 inline-flex items-center justify-center text-ink-muted hover:text-ink bg-raised/55 hover:bg-raised border border-hairline/70 hover:border-hairline-strong rounded-[8px]"

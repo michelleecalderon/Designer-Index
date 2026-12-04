@@ -39,6 +39,7 @@ interface ResourceTableProps {
   selectedTag?: string | null;
   onTagClick?: (tag: string) => void;
   onInspect?: (item: ResourceItem, triggerEl?: HTMLElement | null) => void;
+  onTrackVisit?: (item: ResourceItem) => void;
   onEdit?: (item: ResourceItem) => void;
   onDelete?: (id: number) => Promise<void>;
 }
@@ -55,6 +56,7 @@ export function ResourceTable({
   selectedTag = null,
   onTagClick,
   onInspect,
+  onTrackVisit,
   onEdit,
   onDelete,
 }: ResourceTableProps) {
@@ -307,6 +309,7 @@ export function ResourceTable({
                         href={safeRepoHref}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => onTrackVisit?.(item)}
                         aria-label={`Open GitHub repo for ${item.title}`}
                         title="Open GitHub repository"
                         className="motion-press pad-icon text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[8px]"
@@ -320,6 +323,7 @@ export function ResourceTable({
                         href={safeHref}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => onTrackVisit?.(item)}
                         aria-label={`Visit ${item.title} website`}
                         className="motion-press pad-btn-xs inline-flex items-center gap-1.5 font-medium text-ink hover:bg-raised/80 rounded-[8px] whitespace-nowrap"
                       >
