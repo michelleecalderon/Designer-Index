@@ -1,11 +1,12 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Allo", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Allo", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Warm paper surface & hairline palette */
+  /* Warm paper surface & hairline palette (Light default) */
   --color-canvas: #F7F4EE;
   --color-card: #FDFBF7;
   --color-raised: #EFE9DF;
@@ -17,6 +18,13 @@
   --color-ink-secondary: #5E554A;
   --color-ink-muted: #7B7266;
   --color-danger: #DC2626;
+
+  /* Theme-aware overlay scrim & recessed search bar tokens */
+  --color-scrim: rgba(31, 27, 22, 0.45);
+  --color-search: rgba(31, 27, 22, 0.065);
+  --color-search-hover: rgba(31, 27, 22, 0.08);
+  --color-search-focus: rgba(31, 27, 22, 0.095);
+  --color-search-border: rgba(31, 27, 22, 0.09);
 
   /* Concentric geometry scale (Outer Radius = Inner Radius + Padding) */
   --radius-inner: 6px;
@@ -36,6 +44,61 @@
   --section-gap: clamp(2rem, 4vw, 3.5rem);
   --card-pad: 1rem;
   --control-h: 2.75rem;
+  --shadow-dropdown: 0 14px 34px -12px rgba(31, 27, 22, 0.22);
+  --shadow-modal: 0 20px 50px -18px rgba(31, 27, 22, 0.28);
+
+  /* Category accent tokens (Light mode) */
+  --cat-default: #1F1B16;
+  --cat-prompts: #D9363E;
+  --cat-palettes: #E8590C;
+  --cat-courses: #C99700;
+  --cat-ai: #7FA20C;
+  --cat-mockups: #2F9E44;
+  --cat-design: #0E9384;
+  --cat-stock: #1C8FD6;
+  --cat-ui: #4C5BD4;
+  --cat-fonts: #8B4FD8;
+  --cat-jobs: #C23DB5;
+  --cat-icons: #E0457B;
+  --cat-other: #8A6F52;
+}
+
+:root.dark {
+  /* Deep cool blue-gray palette (non-black, WCAG AA >= 4.5:1 across all ink tiers) */
+  --color-canvas: #0D131D;
+  --color-card: #151E2C;
+  --color-raised: #1E293B;
+  --color-hairline: rgba(186, 206, 238, 0.11);
+  --color-hairline-strong: rgba(186, 206, 238, 0.21);
+
+  --color-ink: #EDF2FA;
+  --color-ink-secondary: #B6C3D6;
+  --color-ink-muted: #8FA0B7;
+  --color-danger: #F87171;
+
+  --color-scrim: rgba(6, 10, 18, 0.72);
+  --color-search: rgba(7, 11, 18, 0.62);
+  --color-search-hover: rgba(7, 11, 18, 0.74);
+  --color-search-focus: rgba(7, 11, 18, 0.84);
+  --color-search-border: rgba(186, 206, 238, 0.14);
+
+  --shadow-dropdown: 0 16px 36px -12px rgba(4, 7, 14, 0.65);
+  --shadow-modal: 0 24px 56px -16px rgba(4, 7, 14, 0.75);
+
+  /* Dark-calibrated category accents (all >= 5.7:1 vs card & raised surfaces) */
+  --cat-default: #D7E0EE;
+  --cat-prompts: #FF7B80;
+  --cat-palettes: #FF8D4D;
+  --cat-courses: #E8B931;
+  --cat-ai: #A6C934;
+  --cat-mockups: #51CF66;
+  --cat-design: #2CD4BF;
+  --cat-stock: #4DB8F5;
+  --cat-ui: #8B9BFF;
+  --cat-fonts: #BA8CFF;
+  --cat-jobs: #E87AE0;
+  --cat-icons: #FF75A3;
+  --cat-other: #C4A684;
 }
 
 @layer base {

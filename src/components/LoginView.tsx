@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Lock, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { ThemeSwitch } from './ThemeSwitch.tsx';
 
 interface LoginViewProps {
   onNavigateHome: () => void;
@@ -71,7 +72,10 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
       : null);
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col items-center justify-center px-6 py-12">
+    <div className="relative min-h-screen bg-canvas text-ink flex flex-col items-center justify-center px-6 py-12">
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <ThemeSwitch />
+      </div>
       <div className="w-full max-w-sm bg-card border border-hairline-strong rounded-[24px] p-7">
         <div className="flex items-center gap-2 text-xs font-medium text-ink-muted pb-3 mb-4 border-b border-hairline">
           <Lock className="w-3.5 h-3.5" aria-hidden="true" />

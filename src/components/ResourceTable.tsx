@@ -25,7 +25,7 @@ function TableVisitIcon({ url }: { url: string }) {
         decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
-        className="w-3.5 h-3.5 object-contain rounded-[2px] shrink-0"
+        className="w-4 h-4 object-contain rounded-[2px] dark:bg-slate-200/95 dark:p-[2px] dark:rounded-[4px] shrink-0"
       />
     );
   }
@@ -247,11 +247,11 @@ export function ResourceTable({
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       aria-hidden="true"
-                      style={{ backgroundColor: itemAccent.hex }}
+                      style={{ backgroundColor: itemAccent.color }}
                       className="w-2 h-2 rounded-full shrink-0"
                     />
                     <span
-                      style={{ color: itemAccent.hex }}
+                      style={{ color: itemAccent.color }}
                       className={
                         isHighlighted
                           ? 'font-semibold underline decoration-2 underline-offset-4'

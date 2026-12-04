@@ -89,7 +89,7 @@ function IndexItemRow({ item, onInspect }: IndexItemRowProps) {
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFaviconFailed(true)}
-          className="w-4 h-4 object-contain shrink-0 rounded-[2px]"
+          className="w-4 h-4 object-contain shrink-0 rounded-[2px] dark:bg-slate-200/95 dark:p-[2px] dark:rounded-[4px]"
         />
       );
     }
@@ -185,7 +185,10 @@ function IndexItemRow({ item, onInspect }: IndexItemRowProps) {
             openAbove ? 'bottom-full pb-1.5' : 'top-full pt-1.5'
           } w-[284px] z-40`}
         >
-          <div className="animate-popover-in bg-card border border-ink/20 rounded-[16px] p-3 shadow-[0_14px_30px_-12px_rgba(31,27,22,0.22)]">
+          <div
+            style={{ boxShadow: 'var(--shadow-dropdown)' }}
+            className="animate-popover-in bg-card border border-hairline-strong rounded-[16px] p-3"
+          >
             {hostname && (
               <p className="text-[11px] text-ink-muted truncate mb-1 px-0.5">
                 {hostname}
@@ -264,7 +267,7 @@ export function ResourceCategoryGrid({
         <div className="flex items-center gap-2 mb-4">
           <span
             aria-hidden="true"
-            style={{ backgroundColor: accent.hex }}
+            style={{ backgroundColor: accent.color }}
             className="w-2.5 h-2.5 rounded-full shrink-0"
           />
           <h2 className="font-display text-[15px] font-semibold text-ink tracking-tight">
@@ -327,7 +330,7 @@ export function ResourceCategoryGrid({
             <div className="flex items-center gap-2 mb-3.5">
               <span
                 aria-hidden="true"
-                style={{ backgroundColor: accent.hex }}
+                style={{ backgroundColor: accent.color }}
                 className="w-2.5 h-2.5 rounded-full shrink-0"
               />
               <h2 className="font-display text-[15px] font-semibold text-ink tracking-tight">

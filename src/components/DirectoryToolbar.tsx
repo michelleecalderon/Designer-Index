@@ -5,6 +5,7 @@ import {
   Loader2,
   Search,
   Sparkles,
+  Table2,
   X,
 } from 'lucide-react';
 import { useMemo, type FormEvent, type RefObject } from 'react';
@@ -14,7 +15,7 @@ import { StyledSelect, type StyledSelectOption } from './StyledSelect.tsx';
 
 export type PricingFilter = 'All' | 'Free' | 'Freemium' | 'Paid';
 export type TypeFilter = 'all' | ResourceItemType;
-export type ViewMode = 'grid' | 'table' | 'index';
+export type ViewMode = 'grid' | 'list' | 'table' | 'index';
 
 const PRICING_FILTERS: PricingFilter[] = ['All', 'Free', 'Freemium', 'Paid'];
 
@@ -41,7 +42,7 @@ interface DirectoryToolbarProps {
 /**
  * Compact translucent search bar with attached AI semantic search segment and unified
  * desktop + mobile filters: StyledSelect Category menu, Type tabs, Pricing toggles,
- * and Grid / Table / Index view switcher.
+ * and Grid / List / Table / Index view switcher.
  */
 export function DirectoryToolbar({
   searchInputRef,
@@ -86,7 +87,8 @@ export function DirectoryToolbar({
     Icon: typeof LayoutGrid;
   }> = [
     { id: 'grid', label: 'Grid', title: 'Card Grid', Icon: LayoutGrid },
-    { id: 'table', label: 'Table', title: 'Compact Table', Icon: List },
+    { id: 'list', label: 'List', title: 'Minimalist List', Icon: List },
+    { id: 'table', label: 'Table', title: 'Compact Table', Icon: Table2 },
     { id: 'index', label: 'Index', title: 'Categorized Index', Icon: Columns3 },
   ];
 
@@ -105,7 +107,7 @@ export function DirectoryToolbar({
         value: category,
         label: category,
         metaText: String(categoryCounts[category] ?? 0),
-        dotColor: getCategoryAccent(category).hex,
+        dotColor: getCategoryAccent(category).color,
       })),
     ],
     [categoryCounts, totalCount]
@@ -116,7 +118,7 @@ export function DirectoryToolbar({
       {/* Compact translucent search bar (9px inner + 3px pad = 12px outer) */}
       <form
         onSubmit={handleFormSubmit}
-        className="flex items-center h-9 p-[3px] gap-1 bg-ink/[0.065] hover:bg-ink/[0.08] focus-within:bg-ink/[0.095] backdrop-blur-md border border-ink/[0.09] focus-within:border-ink/35 rounded-[12px] transition-colors"
+        className="flex items-center h-9 p-[3px] gap-1 bg-search hover:bg-search-hover focus-within:bg-search-focus backdrop-blur-md border border-search-border focus-within:border-ink/40 rounded-[12px] transition-colors"
       >
         <div className="relative flex-1 min-w-0 h-full flex items-center">
           <Search
@@ -288,7 +290,7 @@ export function DirectoryToolbar({
                   title={title}
                   className={`motion-press pad-btn-xs inline-flex items-center gap-1 rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-card text-ink font-semibold shadow-[0_1px_3px_rgba(31,27,22,0.08)]'
+                      ? 'bg-card text-ink font-semibold shadow-[0_1px_3px_rgba(31,27,22,0.08)] dark:shadow-[0_1px_4px_rgba(4,7,14,0.45)]'
                       : 'text-ink-muted hover:text-ink'
                   }`}
                 >

@@ -447,7 +447,7 @@ export function ResourceModal({
 
   return (
     <div
-      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-ink/45 backdrop-blur-[1px] p-4"
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[1px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="resource-modal-title"
@@ -455,7 +455,10 @@ export function ResourceModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-modal-in w-full max-w-xl max-h-[90vh] overflow-y-auto bg-card border border-ink/20 rounded-[24px] p-6 sm:p-7 shadow-[0_20px_50px_-18px_rgba(31,27,22,0.28)]">
+      <div
+        style={{ boxShadow: 'var(--shadow-modal)' }}
+        className="animate-modal-in w-full max-w-xl max-h-[90vh] overflow-y-auto bg-card border border-hairline-strong rounded-[24px] p-6 sm:p-7"
+      >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-hairline">
           <div>
             <p className="text-xs font-medium text-ink-muted mb-0.5">

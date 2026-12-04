@@ -160,7 +160,7 @@ export function ResourceDetailModal({
 
   return (
     <div
-      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-ink/45 backdrop-blur-[1px] p-4 sm:p-6"
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[1px] p-4 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="resource-detail-title"
@@ -168,7 +168,10 @@ export function ResourceDetailModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-modal-in w-full max-w-2xl max-h-[86vh] flex flex-col bg-card border border-ink/20 rounded-[24px] overflow-hidden shadow-[0_20px_50px_-18px_rgba(31,27,22,0.28)]">
+      <div
+        style={{ boxShadow: 'var(--shadow-modal)' }}
+        className="animate-modal-in w-full max-w-2xl max-h-[86vh] flex flex-col bg-card border border-hairline-strong rounded-[24px] overflow-hidden"
+      >
         {/* Top Overlay Header */}
         <div className="px-6 sm:px-7 pt-6 pb-5 border-b border-hairline flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -198,7 +201,7 @@ export function ResourceDetailModal({
                         decoding="async"
                         referrerPolicy="no-referrer"
                         onError={() => setFaviconFailed(true)}
-                        className="w-5 h-5 object-contain"
+                        className="w-5 h-5 object-contain dark:bg-slate-200/95 dark:p-[2px] dark:rounded-[4px]"
                       />
                     ) : item.itemType === 'repo' ? (
                       <Github className="w-4 h-4 text-ink" aria-hidden="true" />
@@ -486,11 +489,11 @@ export function ResourceDetailModal({
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
-                style={{ backgroundColor: getCategoryAccent(item.category).hex }}
+                style={{ backgroundColor: getCategoryAccent(item.category).color }}
                 className="w-2 h-2 rounded-full shrink-0"
               />
               <span
-                style={{ color: getCategoryAccent(item.category).hex }}
+                style={{ color: getCategoryAccent(item.category).color }}
                 className={
                   categoryAccent
                     ? 'font-semibold underline decoration-2 underline-offset-4'

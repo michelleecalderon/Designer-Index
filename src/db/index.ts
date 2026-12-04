@@ -34,7 +34,7 @@ export const db = drizzle(pool, { schema });
 /**
  * Verifies live Cloud SQL responsiveness within a bounded timeout for /api/health.
  */
-export async function checkDatabaseHealth(timeoutMs = 3000): Promise<boolean> {
+export async function checkDatabaseHealth(timeoutMs = 4_000): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([

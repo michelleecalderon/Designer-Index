@@ -251,7 +251,7 @@ export function ResourceCard({
                   decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() => setFaviconFailed(true)}
-                  className="w-3.5 h-3.5 object-contain rounded-[2px]"
+                  className="w-4 h-4 object-contain rounded-[2px] dark:bg-slate-200/95 dark:p-[2px] dark:rounded-[4px]"
                 />
               ) : (
                 <Globe className="w-3.5 h-3.5" aria-hidden="true" />
@@ -366,11 +366,11 @@ export function ResourceCard({
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <span
               aria-hidden="true"
-              style={{ backgroundColor: categoryAccent.hex }}
+              style={{ backgroundColor: categoryAccent.color }}
               className="w-2 h-2 rounded-full shrink-0"
             />
             <span
-              style={{ color: categoryAccent.hex }}
+              style={{ color: categoryAccent.color }}
               className="font-medium truncate"
             >
               {item.category}

@@ -33,7 +33,9 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { ResourceCard } from './components/ResourceCard.tsx';
 import type { ClassifiedDraft, ResourceFormValues } from './components/ResourceModal.tsx';
+import { ThemeSwitch } from './components/ThemeSwitch.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
+import { ThemeProvider } from './context/ThemeContext.tsx';
 import type { ResourceItem, ResourceMeta } from './shared/constants.ts';
 import {
   MAX_CSV_IMPORT_BYTES,
@@ -67,6 +69,11 @@ const ResourceModal = lazy(() =>
     default: m.ResourceModal,
   }))
 );
+const ResourceList = lazy(() =>
+  import('./components/ResourceList.tsx').then((m) => ({
+    default: m.ResourceList,
+  }))
+);
 const ResourceTable = lazy(() =>
   import('./components/ResourceTable.tsx').then((m) => ({
     default: m.ResourceTable,
@@ -75,7 +82,12 @@ const ResourceTable = lazy(() =>
 
 function parseInitialViewMode(): ViewMode {
   const param = new URLSearchParams(window.location.search).get('view');
-  if (param === 'table' || param === 'index' || param === 'grid') {
+  if (
+    param === 'list' ||
+    param === 'table' ||
+    param === 'index' ||
+    param === 'grid'
+  ) {
     return param;
   }
   return 'grid';
@@ -815,6 +827,8 @@ function DirectoryApp() {
                 </button>
               </>
             )}
+
+            <ThemeSwitch />
           </div>
         </header>
 
@@ -1095,10 +1109,30 @@ function DirectoryApp() {
             </div>
           )}
 
-          {/* Active Directory View: Grid (2-col), Table, or Index */}
+          {/* Active Directory View: Grid, List, Table, or Index */}
           {!loading && !loadError && filteredResources.length > 0 && (
             <ErrorBoundary onReset={resetFilters}>
-              {viewMode === 'table' ? (
+              {viewMode === 'list' ? (
+                <div className="mt-5">
+                  <Suspense fallback={<ViewLoadingFallback />}>
+                    <ResourceList
+                      items={filteredResources}
+                      isAdmin={isAdmin}
+                      selectedCategory={selectedCategory}
+                      selectedTag={selectedTag}
+                      onTagClick={(tag) =>
+                        setSelectedTag((prev) => (prev === tag ? null : tag))
+                      }
+                      onInspect={openInspectOverlay}
+                      onEdit={(target) => {
+                        setEditingItem(target);
+                        setModalOpen(true);
+                      }}
+                      onDelete={handleDeleteResource}
+                    />
+                  </Suspense>
+                </div>
+              ) : viewMode === 'table' ? (
                 <div className="mt-4">
                   <Suspense fallback={<ViewLoadingFallback />}>
                     <ResourceTable
@@ -1212,9 +1246,11 @@ function DirectoryApp() {
 export default function App() {
   return (
     <ErrorBoundary fallbackTitle="Unable to display Curated Index">
-      <AuthProvider>
-        <DirectoryApp />
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <DirectoryApp />
+        </AuthProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

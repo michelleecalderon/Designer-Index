@@ -179,7 +179,8 @@ export function StyledSelect({
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          className={`animate-dropdown-in absolute left-0 right-0 sm:min-w-[220px] mt-1.5 z-50 bg-card border border-ink/16 rounded-[12px] p-1 shadow-[0_14px_34px_-12px_rgba(31,27,22,0.22)] max-h-72 overflow-y-auto ${menuClassName}`}
+          style={{ boxShadow: 'var(--shadow-dropdown)' }}
+          className={`animate-dropdown-in absolute left-0 right-0 sm:min-w-[220px] mt-1.5 z-50 bg-card border border-hairline-strong rounded-[12px] p-1 max-h-72 overflow-y-auto ${menuClassName}`}
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;
