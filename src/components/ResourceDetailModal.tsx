@@ -160,7 +160,7 @@ export function ResourceDetailModal({
 
   return (
     <div
-      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[1px] p-4 sm:p-6"
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[3px] p-4 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="resource-detail-title"
@@ -169,8 +169,7 @@ export function ResourceDetailModal({
       }}
     >
       <div
-        style={{ boxShadow: 'var(--shadow-modal)' }}
-        className="animate-modal-in w-full max-w-2xl max-h-[86vh] flex flex-col bg-card border border-hairline-strong rounded-[24px] overflow-hidden"
+        className="animate-modal-in glass-modal w-full max-w-2xl max-h-[86vh] flex flex-col bg-card-solid/95 border border-hairline rounded-[24px] overflow-hidden"
       >
         {/* Top Overlay Header */}
         <div className="px-6 sm:px-7 pt-6 pb-5 border-b border-hairline flex items-start justify-between gap-4">
@@ -457,7 +456,7 @@ export function ResourceDetailModal({
                   href={safeHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="motion-press pad-btn-md inline-flex items-center gap-2 min-h-[42px] text-xs font-medium bg-ink text-card hover:bg-ink-secondary rounded-[10px]"
+                  className="motion-press pad-btn-md inline-flex items-center gap-2 min-h-[42px] text-xs font-medium bg-ink text-card-solid hover:bg-ink-secondary rounded-[10px]"
                 >
                   <span>Visit website</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -470,7 +469,7 @@ export function ResourceDetailModal({
                   rel="noopener noreferrer"
                   className={`motion-press pad-btn-md inline-flex items-center gap-2 min-h-[42px] text-xs font-medium rounded-[10px] ${
                     !safeHref
-                      ? 'bg-ink text-card hover:bg-ink-secondary'
+                      ? 'bg-ink text-card-solid hover:bg-ink-secondary'
                       : 'border border-hairline-strong bg-canvas/70 hover:bg-raised hover:border-ink text-ink'
                   }`}
                 >
@@ -539,6 +538,19 @@ export function ResourceDetailModal({
                       <span key={tag}>#{tag}</span>
                     );
                   })}
+                </span>
+              </>
+            )}
+            {item.createdAt && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">
+                  Added{' '}
+                  {new Intl.DateTimeFormat(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  }).format(new Date(item.createdAt))}
                 </span>
               </>
             )}

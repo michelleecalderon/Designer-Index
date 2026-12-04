@@ -39,11 +39,11 @@ export interface CategoryAccent {
 }
 
 const DEFAULT_CATEGORY_ACCENT: CategoryAccent = {
-  hex: '#1F1B16',
+  hex: '#0F172A',
   color: 'var(--cat-default)',
   sidebarActive: 'text-ink font-semibold',
   sidebarLabelActive:
-    'underline decoration-2 underline-offset-4 decoration-[#1F1B16] dark:decoration-[#D7E0EE]',
+    'underline decoration-2 underline-offset-4 decoration-[#0F172A] dark:decoration-[#D7E0EE]',
   sidebarCount: 'text-ink',
   cardSurface: 'bg-card border-hairline hover:border-hairline-strong',
   cardCategoryText: 'text-ink font-semibold',
@@ -52,51 +52,51 @@ const DEFAULT_CATEGORY_ACCENT: CategoryAccent = {
 
 /**
  * 12 unique category colors with paired Light & Dark contrast calibration:
- * - Light mode preserves the warm editorial palette
+ * - Light mode harmonizes with cool frosted ice-mist surfaces (>= 4.5:1 WCAG AA)
  * - Dark mode resolves `var(--cat-*)` and `dark:*` borders to >= 5.7:1 contrast hues
  */
 export const CATEGORY_ACCENTS: Record<string, CategoryAccent> = {
   Prompts: {
-    hex: '#D9363E',
+    hex: '#C82830',
     color: 'var(--cat-prompts)',
     sidebarActive: 'text-ink font-semibold',
     sidebarLabelActive:
-      'underline decoration-2 underline-offset-4 decoration-[#D9363E] dark:decoration-[#FF7B80]',
+      'underline decoration-2 underline-offset-4 decoration-[#C82830] dark:decoration-[#FF7B80]',
     sidebarCount: 'text-ink',
     cardSurface:
-      'bg-card border-[#D9363E]/70 dark:border-[#FF7B80]/65 shadow-[0_2px_10px_-4px_rgba(217,54,62,0.16)] dark:shadow-[0_2px_12px_-4px_rgba(255,123,128,0.22)] hover:border-[#D9363E] dark:hover:border-[#FF7B80]',
+      'bg-card border-[#C82830]/55 dark:border-[#FF7B80]/60 shadow-[0_6px_20px_-8px_rgba(200,40,48,0.20)] dark:shadow-[0_6px_20px_-8px_rgba(255,123,128,0.22)] hover:border-[#C82830] dark:hover:border-[#FF7B80]',
     cardCategoryText:
-      'text-ink font-semibold underline decoration-2 underline-offset-4 decoration-[#D9363E] dark:decoration-[#FF7B80]',
+      'text-ink font-semibold underline decoration-2 underline-offset-4 decoration-[#C82830] dark:decoration-[#FF7B80]',
     mobileSelect:
-      'bg-raised border-[#D9363E]/75 dark:border-[#FF7B80]/75 shadow-[0_1px_8px_-3px_rgba(217,54,62,0.18)] text-ink font-semibold',
+      'bg-raised border-[#C82830]/70 dark:border-[#FF7B80]/70 shadow-[0_2px_10px_-4px_rgba(200,40,48,0.18)] text-ink font-semibold',
   },
   'Color Palettes': {
-    hex: '#E8590C',
+    hex: '#C24400',
     color: 'var(--cat-palettes)',
     sidebarActive: 'text-ink font-semibold',
     sidebarLabelActive:
-      'underline decoration-2 underline-offset-4 decoration-[#E8590C] dark:decoration-[#FF8D4D]',
+      'underline decoration-2 underline-offset-4 decoration-[#C24400] dark:decoration-[#FF8D4D]',
     sidebarCount: 'text-ink',
     cardSurface:
-      'bg-card border-[#E8590C]/70 dark:border-[#FF8D4D]/65 shadow-[0_2px_10px_-4px_rgba(232,89,12,0.16)] dark:shadow-[0_2px_12px_-4px_rgba(255,141,77,0.22)] hover:border-[#E8590C] dark:hover:border-[#FF8D4D]',
+      'bg-card border-[#C24400]/55 dark:border-[#FF8D4D]/60 shadow-[0_6px_20px_-8px_rgba(194,68,0,0.20)] dark:shadow-[0_6px_20px_-8px_rgba(255,141,77,0.22)] hover:border-[#C24400] dark:hover:border-[#FF8D4D]',
     cardCategoryText:
-      'text-ink font-semibold underline decoration-2 underline-offset-4 decoration-[#E8590C] dark:decoration-[#FF8D4D]',
+      'text-ink font-semibold underline decoration-2 underline-offset-4 decoration-[#C24400] dark:decoration-[#FF8D4D]',
     mobileSelect:
-      'bg-raised border-[#E8590C]/75 dark:border-[#FF8D4D]/75 shadow-[0_1px_8px_-3px_rgba(232,89,12,0.18)] text-ink font-semibold',
+      'bg-raised border-[#C24400]/70 dark:border-[#FF8D4D]/70 shadow-[0_2px_10px_-4px_rgba(194,68,0,0.18)] text-ink font-semibold',
   },
   'Courses & Articles': {
-    hex: '#C99700',
+    hex: '#8F6700',
     color: 'var(--cat-courses)',
     sidebarActive: 'text-ink font-semibold',
     sidebarLabelActive:
-      'underline decoration-2 underline-offset-4 decoration-[#C99700] dark:decoration-[#E8B931]',
+      'underline decoration-2 underline-offset-4 decoration-[#8F6700] dark:decoration-[#E8B931]',
     sidebarCount: 'text-ink',
     cardSurface:
-      'bg-card border-[#C99700]/70 dark:border-[#E8B931]/65 shadow-[0_2px_10px_-4px_rgba(201,151,0,0.16)] dark:shadow-[0_2px_12px_-4px_rgba(232,185,49,0.22)] hover:border-[#C99700] dark:hover:border-[#E8B931]',
+      'bg-card border-[#8F6700]/55 dark:border-[#E8B931]/60 shadow-[0_6px_20px_-8px_rgba(143,103,0,0.20)] dark:shadow-[0_6px_20px_-8px_rgba(232,185,49,0.22)] hover:border-[#8F6700] dark:hover:border-[#E8B931]',
     cardCategoryText:
-      'text-ink font-semibold underline decoration-2 underline-offset-4 decoration-[#C99700] dark:decoration-[#E8B931]',
+      'text-ink font-semibold underline decoration-2 underline-offset-4 decoration-[#8F6700] dark:decoration-[#E8B931]',
     mobileSelect:
-      'bg-raised border-[#C99700]/75 dark:border-[#E8B931]/75 shadow-[0_1px_8px_-3px_rgba(201,151,0,0.18)] text-ink font-semibold',
+      'bg-raised border-[#8F6700]/70 dark:border-[#E8B931]/70 shadow-[0_2px_10px_-4px_rgba(143,103,0,0.18)] text-ink font-semibold',
   },
   'AI Tools': {
     hex: '#7FA20C',

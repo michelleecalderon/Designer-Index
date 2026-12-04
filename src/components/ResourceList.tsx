@@ -497,7 +497,7 @@ export function ResourceList({
   onDelete,
 }: ResourceListProps) {
   return (
-    <div className="bg-card border border-hairline rounded-[18px] overflow-hidden">
+    <div className="glass-surface bg-card border border-hairline rounded-[18px] overflow-hidden">
       <ul className="divide-y divide-hairline">
         {items.map((item, idx) => (
           <ListRow

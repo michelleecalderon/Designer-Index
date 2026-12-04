@@ -34,6 +34,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { ResourceCard } from './components/ResourceCard.tsx';
 import type { ClassifiedDraft, ResourceFormValues } from './components/ResourceModal.tsx';
 import { ThemeSwitch } from './components/ThemeSwitch.tsx';
+import { AuroraBackground } from './components/ui/aurora-background.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ThemeProvider } from './context/ThemeContext.tsx';
 import type { ResourceItem, ResourceMeta } from './shared/constants.ts';
@@ -41,6 +42,12 @@ import {
   MAX_CSV_IMPORT_BYTES,
   type CsvImportRowError,
 } from './shared/csv.ts';
+import {
+  DEFAULT_SORT_OPTION,
+  parseSortOption,
+  sortResources,
+  type SortOption,
+} from './shared/sort.ts';
 import { normalizeTags } from './shared/tags.ts';
 import { getCategoryAccent } from './shared/theme.ts';
 import { sanitizeResourceMeta } from './shared/validation.ts';
@@ -93,9 +100,14 @@ function parseInitialViewMode(): ViewMode {
   return 'grid';
 }
 
+function parseInitialSortOption(): SortOption {
+  const param = new URLSearchParams(window.location.search).get('sort');
+  return parseSortOption(param);
+}
+
 function ViewLoadingFallback() {
   return (
-    <div className="mt-5 bg-card border border-hairline rounded-[24px] p-8 text-center text-xs text-ink-muted">
+    <div className="mt-5 glass-surface bg-card border border-hairline rounded-[24px] p-8 text-center text-xs text-ink-muted">
       Loading view…
     </div>
   );
@@ -116,6 +128,7 @@ function DirectoryApp() {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(parseInitialViewMode);
+  const [sortBy, setSortBy] = useState<SortOption>(parseInitialSortOption);
 
   // Grounded AI semantic search state (with automatic keyword fallback notice)
   const [aiMatchedIds, setAiMatchedIds] = useState<number[] | null>(null);
@@ -178,6 +191,17 @@ function DirectoryApp() {
     window.history.replaceState({}, '', `${url.pathname}${url.search}`);
   }, []);
 
+  const handleSortChange = useCallback((nextSort: SortOption) => {
+    setSortBy(nextSort);
+    const url = new URL(window.location.href);
+    if (nextSort === DEFAULT_SORT_OPTION) {
+      url.searchParams.delete('sort');
+    } else {
+      url.searchParams.set('sort', nextSort);
+    }
+    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+  }, []);
+
   // Lock background scroll cleanly while either modal overlay is open.
   useEffect(() => {
     if (!inspectingItem && !modalOpen) return;
@@ -192,6 +216,7 @@ function DirectoryApp() {
     const handlePopState = () => {
       setPathname(window.location.pathname);
       setViewMode(parseInitialViewMode());
+      setSortBy(parseInitialSortOption());
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -701,13 +726,13 @@ function DirectoryApp() {
       return haystack.includes(normalizedQuery);
     });
 
-    if (aiRank !== null) {
+    if (aiRank !== null && sortBy === DEFAULT_SORT_OPTION) {
       return matches.sort(
         (a, b) => (aiRank.get(a.id) ?? 999) - (aiRank.get(b.id) ?? 999)
       );
     }
 
-    return matches;
+    return sortResources(matches, sortBy);
   }, [
     resources,
     typeFilter,
@@ -716,6 +741,7 @@ function DirectoryApp() {
     selectedTag,
     searchQuery,
     aiMatchedIds,
+    sortBy,
   ]);
 
   const hasActiveFilters =
@@ -724,6 +750,7 @@ function DirectoryApp() {
     pricingFilter !== 'All' ||
     selectedCategory !== 'All' ||
     selectedTag !== null ||
+    sortBy !== DEFAULT_SORT_OPTION ||
     aiMatchedIds !== null;
 
   const resetFilters = () => {
@@ -733,6 +760,7 @@ function DirectoryApp() {
     setPricingFilter('All');
     setSelectedCategory('All');
     setSelectedTag(null);
+    handleSortChange(DEFAULT_SORT_OPTION);
     clearAISearch();
   };
 
@@ -753,7 +781,7 @@ function DirectoryApp() {
   }
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
+    <AuroraBackground>
       <div className="archive-shell pb-16">
         {/* 1. Compact Masthead */}
         <header className="py-4 border-b border-hairline flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
@@ -784,7 +812,7 @@ function DirectoryApp() {
                     setEditingItem(null);
                     setModalOpen(true);
                   }}
-                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary whitespace-nowrap shrink-0 cursor-pointer"
+                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium bg-ink text-card-solid rounded-[10px] hover:bg-ink-secondary whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Add Resource</span>
@@ -794,7 +822,7 @@ function DirectoryApp() {
                   onClick={() => void handleDownloadCsv()}
                   disabled={exportingCsv}
                   aria-label="Download CSV backup"
-                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55"
+                  className="motion-press glass-control pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{exportingCsv ? 'Exporting…' : 'Download CSV'}</span>
@@ -804,7 +832,7 @@ function DirectoryApp() {
                   onClick={() => csvFileInputRef.current?.click()}
                   disabled={importingCsv}
                   aria-label="Import CSV backup"
-                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55"
+                  className="motion-press glass-control pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{importingCsv ? 'Importing…' : 'Import CSV'}</span>
@@ -820,7 +848,7 @@ function DirectoryApp() {
                 <button
                   type="button"
                   onClick={signOut}
-                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline-strong bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="motion-press glass-control pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink border border-hairline bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Sign out</span>
@@ -851,6 +879,8 @@ function DirectoryApp() {
             onViewModeChange={handleViewModeChange}
             selectedCategory={selectedCategory}
             onCategoryChange={setSelectedCategory}
+            sortBy={sortBy}
+            onSortChange={handleSortChange}
             categoryCounts={categoryCounts}
             totalCount={resources.length}
           />
@@ -877,7 +907,7 @@ function DirectoryApp() {
           {importSummary && (
             <div
               role="status"
-              className="mt-4 px-4 py-3 rounded-[14px] bg-card border border-hairline-strong text-xs text-ink"
+              className="mt-4 px-4 py-3 rounded-[14px] glass-surface bg-card border border-hairline text-xs text-ink"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -940,7 +970,7 @@ function DirectoryApp() {
           {aiFallbackNote && (
             <div
               role="status"
-              className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-card border border-hairline-strong text-xs text-ink-secondary"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] glass-surface bg-card border border-hairline text-xs text-ink-secondary"
             >
               <span className="min-w-0 flex-1">{aiFallbackNote}</span>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -968,7 +998,7 @@ function DirectoryApp() {
           )}
 
           {aiMatchedIds !== null && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] bg-card border border-hairline-strong text-xs text-ink-secondary">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[14px] glass-surface bg-card border border-hairline text-xs text-ink-secondary">
               <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="w-3.5 h-3.5 text-ink shrink-0" aria-hidden="true" />
                 <span className="truncate">
@@ -1043,7 +1073,7 @@ function DirectoryApp() {
               {Array.from({ length: 8 }).map((_, index) => (
                 <div
                   key={index}
-                  className="min-h-[144px] bg-card border border-hairline rounded-[22px] p-3.5 animate-pulse flex flex-col justify-between gap-2.5"
+                  className="min-h-[144px] glass-surface bg-card border border-hairline rounded-[22px] p-3.5 animate-pulse flex flex-col justify-between gap-2.5"
                 >
                   <div className="space-y-2">
                     <div className="h-4 w-36 bg-raised rounded-[6px]" />
@@ -1061,12 +1091,12 @@ function DirectoryApp() {
 
           {/* Load Error */}
           {!loading && loadError && (
-            <div className="mt-5 bg-card border border-hairline rounded-[24px] p-8 text-center">
+            <div className="mt-5 glass-surface bg-card border border-hairline rounded-[24px] p-8 text-center">
               <p className="text-sm text-danger mb-4">{loadError}</p>
               <button
                 type="button"
                 onClick={() => void fetchResources(isAdmin)}
-                className="motion-press pad-btn-md min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer"
+                className="motion-press pad-btn-md min-h-[42px] text-xs font-medium bg-ink text-card-solid rounded-[10px] hover:bg-ink-secondary cursor-pointer"
               >
                 Try again
               </button>
@@ -1075,7 +1105,7 @@ function DirectoryApp() {
 
           {/* Empty State */}
           {!loading && !loadError && filteredResources.length === 0 && (
-            <div className="mt-5 bg-card border border-hairline rounded-[24px] p-10 text-center">
+            <div className="mt-5 glass-surface bg-card border border-hairline rounded-[24px] p-10 text-center">
               <p className="text-sm font-medium text-ink mb-1">
                 No matching resources
               </p>
@@ -1090,7 +1120,7 @@ function DirectoryApp() {
                     type="button"
                     onClick={handleTriggerAISearch}
                     disabled={aiSearching}
-                    className="motion-press pad-btn-md inline-flex items-center gap-1.5 min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary cursor-pointer disabled:opacity-50"
+                    className="motion-press pad-btn-md inline-flex items-center gap-1.5 min-h-[42px] text-xs font-medium bg-ink text-card-solid rounded-[10px] hover:bg-ink-secondary cursor-pointer disabled:opacity-50"
                   >
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{aiSearching ? 'Searching…' : 'Ask AI'}</span>
@@ -1100,7 +1130,7 @@ function DirectoryApp() {
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="motion-press pad-btn-md min-h-[42px] text-xs font-medium text-ink border border-hairline-strong bg-card rounded-[10px] hover:bg-raised cursor-pointer"
+                    className="motion-press glass-control pad-btn-md min-h-[42px] text-xs font-medium text-ink border border-hairline bg-card rounded-[10px] hover:bg-raised cursor-pointer"
                   >
                     Reset filters
                   </button>
@@ -1239,7 +1269,7 @@ function DirectoryApp() {
           </Suspense>
         </ErrorBoundary>
       )}
-    </div>
+    </AuroraBackground>
   );
 }
 

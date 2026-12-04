@@ -447,7 +447,7 @@ export function ResourceModal({
 
   return (
     <div
-      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[1px] p-4"
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[3px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="resource-modal-title"
@@ -456,8 +456,7 @@ export function ResourceModal({
       }}
     >
       <div
-        style={{ boxShadow: 'var(--shadow-modal)' }}
-        className="animate-modal-in w-full max-w-xl max-h-[90vh] overflow-y-auto bg-card border border-hairline-strong rounded-[24px] p-6 sm:p-7"
+        className="animate-modal-in glass-modal w-full max-w-xl max-h-[90vh] overflow-y-auto bg-card-solid/95 border border-hairline rounded-[24px] p-6 sm:p-7"
       >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-hairline">
           <div>
@@ -514,7 +513,7 @@ export function ResourceModal({
                 type="button"
                 onClick={handleMagicClassify}
                 disabled={classifying || !magicInput.trim()}
-                className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[38px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary whitespace-nowrap shrink-0 disabled:opacity-45 cursor-pointer"
+                className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[38px] text-xs font-medium bg-ink text-card-solid rounded-[10px] hover:bg-ink-secondary whitespace-nowrap shrink-0 disabled:opacity-45 cursor-pointer"
               >
                 {classifying ? (
                   <>
@@ -1126,7 +1125,7 @@ export function ResourceModal({
             <button
               type="submit"
               disabled={saving}
-              className="motion-press pad-btn-md min-h-[42px] text-xs font-medium bg-ink text-card rounded-[10px] hover:bg-ink-secondary disabled:opacity-50 cursor-pointer"
+              className="motion-press pad-btn-md min-h-[42px] text-xs font-medium bg-ink text-card-solid rounded-[10px] hover:bg-ink-secondary disabled:opacity-50 cursor-pointer"
             >
               {saving
                 ? 'Saving…'

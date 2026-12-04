@@ -186,8 +186,7 @@ function IndexItemRow({ item, onInspect }: IndexItemRowProps) {
           } w-[284px] z-40`}
         >
           <div
-            style={{ boxShadow: 'var(--shadow-dropdown)' }}
-            className="animate-popover-in bg-card border border-hairline-strong rounded-[16px] p-3"
+            className="animate-popover-in glass-popover bg-card-solid/95 border border-hairline rounded-[16px] p-3"
           >
             {hostname && (
               <p className="text-[11px] text-ink-muted truncate mb-1 px-0.5">
@@ -262,7 +261,7 @@ export function ResourceCategoryGrid({
     return (
       <section
         aria-label={`${onlyGroup.category} index`}
-        className="bg-card border border-hairline rounded-[20px] p-5 sm:p-6"
+        className="glass-surface bg-card border border-hairline rounded-[20px] p-5 sm:p-6"
       >
         <div className="flex items-center gap-2 mb-4">
           <span
@@ -316,7 +315,7 @@ export function ResourceCategoryGrid({
 
   return (
     <div
-      className={`grid ${gridColsClass} gap-1.5 p-1.5 bg-raised/55 border border-hairline rounded-[18px]`}
+      className={`grid ${gridColsClass} gap-1.5 p-1.5 glass-surface bg-raised/55 border border-hairline rounded-[18px]`}
     >
       {groups.map((group) => {
         const accent = getCategoryAccent(group.category);
@@ -325,7 +324,7 @@ export function ResourceCategoryGrid({
           <section
             key={group.category}
             aria-label={group.category}
-            className={`bg-card border border-hairline/80 rounded-[12px] p-5 ${isWide ? 'sm:col-span-2' : ''}`}
+            className={`bg-card border border-hairline rounded-[12px] p-5 ${isWide ? 'sm:col-span-2' : ''}`}
           >
             <div className="flex items-center gap-2 mb-3.5">
               <span

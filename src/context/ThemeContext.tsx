@@ -57,7 +57,7 @@ function applyThemeToDocument(resolved: ResolvedTheme): void {
   root.style.colorScheme = isDark ? 'dark' : 'light';
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', isDark ? '#0D131D' : '#F7F4EE');
+    meta.setAttribute('content', isDark ? '#0D131D' : '#E4EDF3');
   }
 }
 

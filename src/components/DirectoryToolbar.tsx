@@ -1,4 +1,5 @@
 import {
+  ArrowUpDown,
   Columns3,
   LayoutGrid,
   List,
@@ -10,8 +11,17 @@ import {
 } from 'lucide-react';
 import { useMemo, type FormEvent, type RefObject } from 'react';
 import { CATEGORIES, type ResourceItemType } from '../shared/constants.ts';
+import {
+  SORT_OPTIONS,
+  SORT_OPTION_META,
+  type SortOption,
+} from '../shared/sort.ts';
 import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
 import { StyledSelect, type StyledSelectOption } from './StyledSelect.tsx';
+import {
+  LiquidGlassSegmented,
+  type LiquidGlassOption,
+} from './ui/liquid-glass-segmented.tsx';
 
 export type PricingFilter = 'All' | 'Free' | 'Freemium' | 'Paid';
 export type TypeFilter = 'all' | ResourceItemType;
@@ -35,6 +45,8 @@ interface DirectoryToolbarProps {
   onViewModeChange: (mode: ViewMode) => void;
   selectedCategory: string;
   onCategoryChange: (category: string) => void;
+  sortBy: SortOption;
+  onSortChange: (sort: SortOption) => void;
   categoryCounts: Record<string, number>;
   totalCount: number;
 }
@@ -60,6 +72,8 @@ export function DirectoryToolbar({
   onViewModeChange,
   selectedCategory,
   onCategoryChange,
+  sortBy,
+  onSortChange,
   categoryCounts,
   totalCount,
 }: DirectoryToolbarProps) {
@@ -80,16 +94,35 @@ export function DirectoryToolbar({
     { id: 'note', label: 'Notes' },
   ];
 
-  const VIEW_OPTIONS: Array<{
-    id: ViewMode;
-    label: string;
-    title: string;
-    Icon: typeof LayoutGrid;
-  }> = [
-    { id: 'grid', label: 'Grid', title: 'Card Grid', Icon: LayoutGrid },
-    { id: 'list', label: 'List', title: 'Minimalist List', Icon: List },
-    { id: 'table', label: 'Table', title: 'Compact Table', Icon: Table2 },
-    { id: 'index', label: 'Index', title: 'Categorized Index', Icon: Columns3 },
+  const VIEW_OPTIONS: Array<LiquidGlassOption<ViewMode>> = [
+    {
+      value: 'grid',
+      label: 'Grid',
+      title: 'Card Grid',
+      ariaLabel: 'Grid view',
+      Icon: LayoutGrid,
+    },
+    {
+      value: 'list',
+      label: 'List',
+      title: 'Minimalist List',
+      ariaLabel: 'List view',
+      Icon: List,
+    },
+    {
+      value: 'table',
+      label: 'Table',
+      title: 'Compact Table',
+      ariaLabel: 'Table view',
+      Icon: Table2,
+    },
+    {
+      value: 'index',
+      label: 'Index',
+      title: 'Categorized Index',
+      ariaLabel: 'Index view',
+      Icon: Columns3,
+    },
   ];
 
   const pricingDisabled = typeFilter === 'prompt' || typeFilter === 'note';
@@ -113,12 +146,22 @@ export function DirectoryToolbar({
     [categoryCounts, totalCount]
   );
 
+  const sortOptions = useMemo<StyledSelectOption[]>(
+    () =>
+      SORT_OPTIONS.map((option) => ({
+        value: option,
+        label: SORT_OPTION_META[option].label,
+        metaText: SORT_OPTION_META[option].hint,
+      })),
+    []
+  );
+
   return (
-    <div className="space-y-3">
-      {/* Compact translucent search bar (9px inner + 3px pad = 12px outer) */}
+    <div className="relative z-30 space-y-3">
+      {/* Compact translucent frosted search bar (9px inner + 3px pad = 12px outer) */}
       <form
         onSubmit={handleFormSubmit}
-        className="flex items-center h-9 p-[3px] gap-1 bg-search hover:bg-search-hover focus-within:bg-search-focus backdrop-blur-md border border-search-border focus-within:border-ink/40 rounded-[12px] transition-colors"
+        className="glass-control flex items-center h-9 p-[3px] gap-1 bg-search hover:bg-search-hover focus-within:bg-search-focus border border-search-border focus-within:border-ink/25 rounded-[12px] transition-colors"
       >
         <div className="relative flex-1 min-w-0 h-full flex items-center">
           <Search
@@ -186,23 +229,48 @@ export function DirectoryToolbar({
         </button>
       </form>
 
-      {/* Unified Filter & View Row (StyledSelect Category Dropdown + Type + Pricing + Grid/Table/Index) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 pt-0.5 text-xs">
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 w-full sm:w-auto">
-          <div className="w-full sm:w-auto sm:min-w-[200px]">
-            <StyledSelect
-              id="directory-category-select"
-              ariaLabel="Filter by category"
-              value={selectedCategory}
-              onChange={onCategoryChange}
-              options={categoryOptions}
-              triggerClassName={`h-9 px-3 border rounded-[10px] text-xs transition-colors ${
-                activeCategoryAccent
-                  ? activeCategoryAccent.mobileSelect
-                  : 'bg-card border-hairline-strong text-ink hover:border-ink/40'
-              }`}
-              menuClassName="sm:min-w-[232px]"
-            />
+      {/* Unified Filter & View Row (Category + Sort + Type + Pricing + Liquid Glass View Switcher) */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 pt-0.5 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 w-full sm:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+            <div className="min-w-0 sm:w-[192px]">
+              <StyledSelect
+                id="directory-category-select"
+                ariaLabel="Filter by category"
+                value={selectedCategory}
+                onChange={onCategoryChange}
+                options={categoryOptions}
+                triggerClassName={`glass-control h-9 px-3 border rounded-[10px] text-xs transition-colors ${
+                  activeCategoryAccent
+                    ? activeCategoryAccent.mobileSelect
+                    : 'bg-card border-hairline text-ink hover:border-hairline-strong'
+                }`}
+                menuClassName="sm:min-w-[232px]"
+              />
+            </div>
+
+            <div className="min-w-0 sm:w-[172px]">
+              <StyledSelect
+                id="directory-sort-select"
+                ariaLabel="Sort resources"
+                value={sortBy}
+                onChange={(nextValue) => onSortChange(nextValue as SortOption)}
+                options={sortOptions}
+                showTriggerMeta={false}
+                leadingIcon={
+                  <ArrowUpDown
+                    className="w-3.5 h-3.5 text-ink-muted shrink-0"
+                    aria-hidden="true"
+                  />
+                }
+                triggerClassName={`glass-control h-9 px-3 border rounded-[10px] text-xs transition-colors ${
+                  sortBy !== 'newest'
+                    ? 'bg-card border-ink/25 text-ink font-medium'
+                    : 'bg-card border-hairline text-ink hover:border-hairline-strong'
+                }`}
+                menuClassName="sm:min-w-[216px]"
+              />
+            </div>
           </div>
 
           <span
@@ -273,33 +341,13 @@ export function DirectoryToolbar({
 
           <span className="hidden sm:inline-block h-3.5 w-px bg-hairline-strong" aria-hidden="true" />
 
-          <div
-            className="flex items-center gap-x-1 p-0.5 bg-raised/55 border border-hairline rounded-[10px] shrink-0"
-            role="group"
-            aria-label="Layout view"
-          >
-            {VIEW_OPTIONS.map(({ id, label, title, Icon }) => {
-              const active = viewMode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onViewModeChange(id)}
-                  aria-pressed={active}
-                  aria-label={`${label} view`}
-                  title={title}
-                  className={`motion-press pad-btn-xs inline-flex items-center gap-1 rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-card text-ink font-semibold shadow-[0_1px_3px_rgba(31,27,22,0.08)] dark:shadow-[0_1px_4px_rgba(4,7,14,0.45)]'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <LiquidGlassSegmented
+            layoutId="layout-view-pill"
+            ariaLabel="Layout view"
+            value={viewMode}
+            options={VIEW_OPTIONS}
+            onChange={onViewModeChange}
+          />
         </div>
       </div>
     </div>

@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 
 export interface StyledSelectOption {
@@ -20,6 +21,8 @@ interface StyledSelectProps {
   onChange: (value: string) => void;
   options: StyledSelectOption[];
   ariaLabel?: string;
+  leadingIcon?: ReactNode;
+  showTriggerMeta?: boolean;
   triggerClassName?: string;
   menuClassName?: string;
 }
@@ -35,6 +38,8 @@ export function StyledSelect({
   onChange,
   options,
   ariaLabel,
+  leadingIcon,
+  showTriggerMeta = true,
   triggerClassName = '',
   menuClassName = '',
 }: StyledSelectProps) {
@@ -137,7 +142,7 @@ export function StyledSelect({
     <div
       ref={rootRef}
       onKeyDown={handleKeyDown}
-      className="relative"
+      className={`relative ${open ? 'z-40' : ''}`}
     >
       <button
         id={id}
@@ -152,6 +157,7 @@ export function StyledSelect({
         className={`motion-press w-full inline-flex items-center justify-between gap-2 text-left cursor-pointer ${triggerClassName}`}
       >
         <span className="inline-flex items-center gap-2 min-w-0">
+          {leadingIcon}
           {selectedOption?.dotColor && (
             <span
               aria-hidden="true"
@@ -160,7 +166,7 @@ export function StyledSelect({
             />
           )}
           <span className="truncate">{selectedOption?.label}</span>
-          {selectedOption?.metaText && (
+          {showTriggerMeta && selectedOption?.metaText && (
             <span className="text-[11px] tabular-nums opacity-70 shrink-0">
               {selectedOption.metaText}
             </span>
@@ -179,8 +185,7 @@ export function StyledSelect({
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          style={{ boxShadow: 'var(--shadow-dropdown)' }}
-          className={`animate-dropdown-in absolute left-0 right-0 sm:min-w-[220px] mt-1.5 z-50 bg-card border border-hairline-strong rounded-[12px] p-1 max-h-72 overflow-y-auto ${menuClassName}`}
+          className={`animate-dropdown-in glass-popover absolute left-0 right-0 sm:min-w-[220px] mt-1.5 z-50 bg-card-solid/95 border border-hairline rounded-[14px] p-1.5 max-h-72 overflow-y-auto ${menuClassName}`}
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;

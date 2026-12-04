@@ -169,7 +169,7 @@ export function ResourceCard({
 
   return (
     <article
-      className={`motion-card group relative h-full bg-card border rounded-[22px] p-3.5 flex flex-col justify-between gap-2.5 ${
+      className={`motion-card glass-surface glass-surface-hover group relative h-full bg-card border rounded-[22px] p-3.5 flex flex-col justify-between gap-2.5 ${
         isCategoryHighlighted
           ? categoryAccent.cardSurface
           : 'border-hairline hover:border-hairline-strong'
