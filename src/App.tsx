@@ -31,7 +31,10 @@ import {
   type ViewMode,
 } from './components/DirectoryToolbar.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
-import { MostUsedCarousel } from './components/MostUsedCarousel.tsx';
+import {
+  MOST_USED_MAX_ITEMS,
+  MostUsedCarousel,
+} from './components/MostUsedCarousel.tsx';
 import { ResourceCard } from './components/ResourceCard.tsx';
 import type { ClassifiedDraft, ResourceFormValues } from './components/ResourceModal.tsx';
 import { ThemeSwitch } from './components/ThemeSwitch.tsx';
@@ -45,13 +48,16 @@ import {
 } from './shared/csv.ts';
 import {
   DEFAULT_SORT_OPTION,
-  parseSortOption,
   selectMostUsedResources,
   sortResources,
   type SortOption,
 } from './shared/sort.ts';
 import { normalizeTags } from './shared/tags.ts';
 import { getCategoryAccent } from './shared/theme.ts';
+import {
+  parseDirectoryUrlState,
+  serializeDirectoryUrlState,
+} from './shared/url-state.ts';
 import { sanitizeResourceMeta } from './shared/validation.ts';
 import {
   fetchBlobWithTimeout,
@@ -89,24 +95,6 @@ const ResourceTable = lazy(() =>
   }))
 );
 
-function parseInitialViewMode(): ViewMode {
-  const param = new URLSearchParams(window.location.search).get('view');
-  if (
-    param === 'list' ||
-    param === 'table' ||
-    param === 'index' ||
-    param === 'grid'
-  ) {
-    return param;
-  }
-  return 'grid';
-}
-
-function parseInitialSortOption(): SortOption {
-  const param = new URLSearchParams(window.location.search).get('sort');
-  return parseSortOption(param);
-}
-
 function ViewLoadingFallback() {
   return (
     <div className="mt-5 glass-surface bg-card border border-hairline rounded-[24px] p-8 text-center text-xs text-ink-muted">
@@ -118,19 +106,33 @@ function ViewLoadingFallback() {
 function DirectoryApp() {
   const { isAdmin, authLoading, getToken, signOut } = useAuth();
 
+  const [initialUrlState] = useState(() =>
+    parseDirectoryUrlState(window.location.search)
+  );
+
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);
   const [resources, setResources] = useState<ResourceItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [pricingFilter, setPricingFilter] = useState<PricingFilter>('All');
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>(parseInitialViewMode);
-  const [sortBy, setSortBy] = useState<SortOption>(parseInitialSortOption);
+  const [searchQuery, setSearchQuery] = useState<string>(
+    initialUrlState.searchQuery
+  );
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>(
+    initialUrlState.typeFilter
+  );
+  const [pricingFilter, setPricingFilter] = useState<PricingFilter>(
+    initialUrlState.pricingFilter
+  );
+  const [selectedCategory, setSelectedCategory] = useState<string>(
+    initialUrlState.selectedCategory
+  );
+  const [selectedTag, setSelectedTag] = useState<string | null>(
+    initialUrlState.selectedTag
+  );
+  const [viewMode, setViewMode] = useState<ViewMode>(initialUrlState.viewMode);
+  const [sortBy, setSortBy] = useState<SortOption>(initialUrlState.sortBy);
 
   // Grounded AI semantic search state (with automatic keyword fallback notice)
   const [aiMatchedIds, setAiMatchedIds] = useState<number[] | null>(null);
@@ -141,6 +143,7 @@ function DirectoryApp() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ResourceItem | null>(null);
   const [inspectingItem, setInspectingItem] = useState<ResourceItem | null>(null);
+  const [inspectOrderIds, setInspectOrderIds] = useState<number[]>([]);
 
   const [exportingCsv, setExportingCsv] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
@@ -155,6 +158,8 @@ function DirectoryApp() {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const inspectTriggerRef = useRef<HTMLElement | null>(null);
+  const latestCarouselIdsRef = useRef<number[]>([]);
+  const latestDirectoryIdsRef = useRef<number[]>([]);
   const csvFileInputRef = useRef<HTMLInputElement | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const fetchSeqRef = useRef(0);
@@ -217,17 +222,36 @@ function DirectoryApp() {
   );
 
   const openInspectOverlay = useCallback(
-    (item: ResourceItem, triggerEl?: HTMLElement | null) => {
+    (
+      item: ResourceItem,
+      triggerEl?: HTMLElement | null,
+      source: 'carousel' | 'directory' = 'directory'
+    ) => {
       inspectTriggerRef.current =
         triggerEl ?? (document.activeElement as HTMLElement | null);
+      const snapshot =
+        source === 'carousel'
+          ? latestCarouselIdsRef.current
+          : latestDirectoryIdsRef.current;
+      setInspectOrderIds(
+        snapshot.includes(item.id) ? [...snapshot] : [item.id]
+      );
       setInspectingItem(item);
       trackResourceUsage(item);
     },
     [trackResourceUsage]
   );
 
+  const openCarouselInspectOverlay = useCallback(
+    (item: ResourceItem, triggerEl?: HTMLElement | null) => {
+      openInspectOverlay(item, triggerEl, 'carousel');
+    },
+    [openInspectOverlay]
+  );
+
   const closeInspectOverlay = useCallback((restoreFocus = true) => {
     setInspectingItem(null);
+    setInspectOrderIds([]);
     if (restoreFocus) {
       const target = inspectTriggerRef.current;
       window.requestAnimationFrame(() => {
@@ -240,25 +264,39 @@ function DirectoryApp() {
 
   const handleViewModeChange = useCallback((nextView: ViewMode) => {
     setViewMode(nextView);
-    const url = new URL(window.location.href);
-    if (nextView === 'grid') {
-      url.searchParams.delete('view');
-    } else {
-      url.searchParams.set('view', nextView);
-    }
-    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
   }, []);
 
   const handleSortChange = useCallback((nextSort: SortOption) => {
     setSortBy(nextSort);
-    const url = new URL(window.location.href);
-    if (nextSort === DEFAULT_SORT_OPTION) {
-      url.searchParams.delete('sort');
-    } else {
-      url.searchParams.set('sort', nextSort);
-    }
-    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
   }, []);
+
+  // Keep directory search & filter state cleanly synced to URL query parameters.
+  useEffect(() => {
+    if (pathname !== '/') return;
+    const nextSearch = serializeDirectoryUrlState({
+      searchQuery,
+      selectedCategory,
+      typeFilter,
+      pricingFilter,
+      selectedTag,
+      sortBy,
+      viewMode,
+    });
+    const currentTarget = `${window.location.pathname}${window.location.search}`;
+    const nextTarget = `${pathname}${nextSearch}`;
+    if (currentTarget !== nextTarget) {
+      window.history.replaceState({}, '', nextTarget);
+    }
+  }, [
+    pathname,
+    pricingFilter,
+    searchQuery,
+    selectedCategory,
+    selectedTag,
+    sortBy,
+    typeFilter,
+    viewMode,
+  ]);
 
   // Lock background scroll cleanly while either modal overlay is open.
   useEffect(() => {
@@ -273,8 +311,14 @@ function DirectoryApp() {
   useEffect(() => {
     const handlePopState = () => {
       setPathname(window.location.pathname);
-      setViewMode(parseInitialViewMode());
-      setSortBy(parseInitialSortOption());
+      const restored = parseDirectoryUrlState(window.location.search);
+      setSearchQuery(restored.searchQuery);
+      setSelectedCategory(restored.selectedCategory);
+      setTypeFilter(restored.typeFilter);
+      setPricingFilter(restored.pricingFilter);
+      setSelectedTag(restored.selectedTag);
+      setViewMode(restored.viewMode);
+      setSortBy(restored.sortBy);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -727,7 +771,7 @@ function DirectoryApp() {
   }, [resources]);
 
   const mostUsedResources = useMemo(
-    () => selectMostUsedResources(resources, 12),
+    () => selectMostUsedResources(resources, MOST_USED_MAX_ITEMS),
     [resources]
   );
 
@@ -814,6 +858,41 @@ function DirectoryApp() {
     aiMatchedIds,
     sortBy,
   ]);
+
+  latestCarouselIdsRef.current = mostUsedResources.map((row) => row.id);
+  latestDirectoryIdsRef.current = filteredResources.map((row) => row.id);
+
+  const inspectList = useMemo(() => {
+    if (!activeInspectingItem) return [];
+    const resourceById = new Map(resources.map((row) => [row.id, row]));
+    const resolved = inspectOrderIds
+      .map((id) => resourceById.get(id))
+      .filter((row): row is ResourceItem => Boolean(row));
+    if (resolved.some((row) => row.id === activeInspectingItem.id)) {
+      return resolved;
+    }
+    return [activeInspectingItem];
+  }, [activeInspectingItem, inspectOrderIds, resources]);
+
+  const inspectIndex = useMemo(() => {
+    if (!activeInspectingItem) return -1;
+    return inspectList.findIndex((row) => row.id === activeInspectingItem.id);
+  }, [activeInspectingItem, inspectList]);
+
+  const hasPrevInspect = inspectIndex > 0;
+  const hasNextInspect =
+    inspectIndex >= 0 && inspectIndex < inspectList.length - 1;
+
+  const handleStepInspect = useCallback(
+    (delta: -1 | 1) => {
+      if (inspectIndex < 0) return;
+      const target = inspectList[inspectIndex + delta];
+      if (!target) return;
+      setInspectingItem(target);
+      trackResourceUsage(target);
+    },
+    [inspectIndex, inspectList, trackResourceUsage]
+  );
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -933,13 +1012,13 @@ function DirectoryApp() {
 
         {/* 2. Full-Width Directory Body directly below masthead */}
         <main className="mt-5 sm:mt-6 min-w-0">
-          {/* Most-Used Compact Horizontal Snap Carousel above Search Bar */}
+          {/* Most-Used Compact Infinite Snap Carousel above Search Bar */}
           {!loadError && (
             <MostUsedCarousel
               items={mostUsedResources}
               loading={loading}
               selectedCategory={selectedCategory}
-              onInspect={openInspectOverlay}
+              onInspect={openCarouselInspectOverlay}
               onTrackVisit={trackResourceUsage}
             />
           )}
@@ -1318,6 +1397,15 @@ function DirectoryApp() {
                 selectedCategory === activeInspectingItem.category
               }
               selectedTag={selectedTag}
+              positionLabel={
+                inspectList.length > 1 && inspectIndex >= 0
+                  ? `${inspectIndex + 1} / ${inspectList.length}`
+                  : null
+              }
+              hasPrev={hasPrevInspect}
+              hasNext={hasNextInspect}
+              onPrev={() => handleStepInspect(-1)}
+              onNext={() => handleStepInspect(1)}
               onClose={() => closeInspectOverlay(true)}
               onTagClick={(tag) =>
                 setSelectedTag((prev) => (prev === tag ? null : tag))

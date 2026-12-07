@@ -59,6 +59,7 @@ describe('Private-resource visibility isolation', () => {
   let prevEmail: string | undefined;
   const searchScopeCalls: Array<{ includePrivate: boolean }> = [];
   let cacheWrites = 0;
+  let usageRateLimited = false;
 
   before(async () => {
     prevUid = process.env.ADMIN_UID;
@@ -79,7 +80,8 @@ describe('Private-resource visibility isolation', () => {
       getPublicResources: async () =>
         SAMPLE_ITEMS.filter((item) => item.isPublic),
       getAllResourcesForAdmin: async () => SAMPLE_ITEMS,
-      checkAndRecordSearchRateLimit: async () => true,
+      checkAndRecordSearchRateLimit: async (_ip, _max, _win, scope) =>
+        scope === 'usage' ? !usageRateLimited : true,
       getCachedPublicSearch: async () => null,
       setCachedPublicSearch: async () => {
         cacheWrites += 1;
@@ -244,5 +246,12 @@ describe('Private-resource visibility isolation', () => {
     };
     assert.equal(adminPrivateBody.id, 2);
     assert.equal(adminPrivateBody.usageCount, 1);
+
+    usageRateLimited = true;
+    const rateLimitedUseRes = await fetch(`${baseUrl}/api/resources/1/use`, {
+      method: 'POST',
+    });
+    assert.equal(rateLimitedUseRes.status, 429);
+    usageRateLimited = false;
   });
 });

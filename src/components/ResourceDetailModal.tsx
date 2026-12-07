@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Github,
   Lock,
@@ -23,6 +25,11 @@ interface ResourceDetailModalProps {
   isAdmin?: boolean;
   isCategoryHighlighted?: boolean;
   selectedTag?: string | null;
+  positionLabel?: string | null;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+  onPrev?: () => void;
+  onNext?: () => void;
   onClose: () => void;
   onTagClick?: (tag: string) => void;
   onTrackVisit?: (item: ResourceItem) => void;
@@ -32,13 +39,18 @@ interface ResourceDetailModalProps {
 /**
  * Full resource detail overlay supporting websites/tools, repositories, font pairings,
  * color palettes, prompts, components, and notes with type-specific primary actions,
- * Escape/backdrop dismissal, and accessible keyboard focus management.
+ * prev/next stepping, Escape/backdrop dismissal, and accessible keyboard focus management.
  */
 export function ResourceDetailModal({
   item,
   isAdmin = false,
   isCategoryHighlighted = false,
   selectedTag = null,
+  positionLabel = null,
+  hasPrev = false,
+  hasNext = false,
+  onPrev,
+  onNext,
   onClose,
   onTagClick,
   onTrackVisit,
@@ -79,11 +91,32 @@ export function ResourceDetailModal({
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'ArrowLeft' && hasPrev && onPrev) {
+        e.preventDefault();
+        onPrev();
+      } else if (e.key === 'ArrowRight' && hasNext && onNext) {
+        e.preventDefault();
+        onNext();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [item, onClose]);
+  }, [hasNext, hasPrev, item, onClose, onNext, onPrev]);
 
   useEffect(() => {
     return () => {
@@ -218,7 +251,41 @@ export function ResourceDetailModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 pt-0.5">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 pt-0.5">
+            {(hasPrev || hasNext) && (
+              <div
+                className="inline-flex items-center gap-1 mr-0.5"
+                role="group"
+                aria-label="Browse resources"
+              >
+                <button
+                  type="button"
+                  onClick={onPrev}
+                  disabled={!hasPrev}
+                  aria-label="Previous resource"
+                  title="Previous resource (Left arrow)"
+                  className="motion-press pad-icon inline-flex items-center justify-center w-8 h-8 text-ink-secondary hover:text-ink hover:bg-raised/75 border border-hairline rounded-[9px] disabled:opacity-35 disabled:cursor-default cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                {positionLabel && (
+                  <span className="hidden sm:inline-block px-1 text-[11px] font-mono tabular-nums text-ink-muted select-none">
+                    {positionLabel}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={onNext}
+                  disabled={!hasNext}
+                  aria-label="Next resource"
+                  title="Next resource (Right arrow)"
+                  className="motion-press pad-icon inline-flex items-center justify-center w-8 h-8 text-ink-secondary hover:text-ink hover:bg-raised/75 border border-hairline rounded-[9px] disabled:opacity-35 disabled:cursor-default cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             {isAdmin && onEdit && (
               <button
                 type="button"

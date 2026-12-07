@@ -65,18 +65,32 @@ describe('Resource sorting helpers', () => {
     );
   });
 
-  it('ranks most-used resources by usageCount, then lastUsedAt, then createdAt', () => {
+  it('ranks most-used resources by usageCount, then lastUsedAt, then createdAt with 8-item default cap', () => {
     assert.deepEqual(
-      selectMostUsedResources(sample, 10).map((item) => item.id),
+      selectMostUsedResources(sample).map((item) => item.id),
+      [3, 2, 1]
+    );
+    assert.deepEqual(
+      sortResources(sample, 'most_used').map((item) => item.id),
       [3, 2, 1]
     );
     assert.deepEqual(
       selectMostUsedResources(sample, 2).map((item) => item.id),
       [3, 2]
     );
+    const twelve = Array.from({ length: 12 }, (_, idx) => ({
+      id: idx + 1,
+      title: `Item ${idx + 1}`,
+      usageCount: idx + 1,
+      lastUsedAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }));
+    assert.equal(selectMostUsedResources(twelve).length, 8);
   });
 
   it('parses valid sort query params and falls back to newest', () => {
+    assert.equal(parseSortOption('most_used'), 'most_used');
     assert.equal(parseSortOption('updated'), 'updated');
     assert.equal(parseSortOption('oldest'), 'oldest');
     assert.equal(parseSortOption('title_asc'), 'title_asc');

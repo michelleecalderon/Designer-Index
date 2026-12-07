@@ -2,6 +2,7 @@ import type { ResourceItem } from './constants.ts';
 
 export const SORT_OPTIONS = [
   'newest',
+  'most_used',
   'updated',
   'oldest',
   'title_asc',
@@ -17,6 +18,7 @@ export const SORT_OPTION_META: Record<
   { label: string; hint: string }
 > = {
   newest: { label: 'Recently added', hint: 'Newest' },
+  most_used: { label: 'Most used', hint: 'Popular' },
   updated: { label: 'Recently updated', hint: 'Edited' },
   oldest: { label: 'Oldest first', hint: 'Earliest' },
   title_asc: { label: 'Title A–Z', hint: 'A → Z' },
@@ -26,6 +28,7 @@ export const SORT_OPTION_META: Record<
 export function parseSortOption(value: string | null | undefined): SortOption {
   if (
     value === 'newest' ||
+    value === 'most_used' ||
     value === 'updated' ||
     value === 'oldest' ||
     value === 'title_asc' ||
@@ -47,11 +50,34 @@ const titleCollator = new Intl.Collator(undefined, {
   numeric: true,
 });
 
+function compareMostUsed(
+  a: { id: number; createdAt: string; usageCount?: number; lastUsedAt?: string | null },
+  b: { id: number; createdAt: string; usageCount?: number; lastUsedAt?: string | null }
+): number {
+  const usageDiff = (b.usageCount ?? 0) - (a.usageCount ?? 0);
+  if (usageDiff !== 0) return usageDiff;
+
+  const lastUsedDiff = toEpochMs(b.lastUsedAt) - toEpochMs(a.lastUsedAt);
+  if (lastUsedDiff !== 0) return lastUsedDiff;
+
+  const createdDiff = toEpochMs(b.createdAt) - toEpochMs(a.createdAt);
+  if (createdDiff !== 0) return createdDiff;
+
+  return b.id - a.id;
+}
+
 export function sortResources<
-  T extends Pick<ResourceItem, 'id' | 'title' | 'createdAt' | 'updatedAt'>,
+  T extends Pick<ResourceItem, 'id' | 'title' | 'createdAt' | 'updatedAt'> & {
+    usageCount?: number;
+    lastUsedAt?: string | null;
+  },
 >(items: readonly T[], sortBy: SortOption): T[] {
   const copy = [...items];
   copy.sort((a, b) => {
+    if (sortBy === 'most_used') {
+      return compareMostUsed(a, b);
+    }
+
     if (sortBy === 'oldest') {
       const diff = toEpochMs(a.createdAt) - toEpochMs(b.createdAt);
       return diff !== 0 ? diff : a.id - b.id;
@@ -91,20 +117,8 @@ export function selectMostUsedResources<
     usageCount?: number;
     lastUsedAt?: string | null;
   },
->(items: readonly T[], limit = 10): T[] {
+>(items: readonly T[], limit = 8): T[] {
   const copy = [...items];
-  copy.sort((a, b) => {
-    const usageDiff = (b.usageCount ?? 0) - (a.usageCount ?? 0);
-    if (usageDiff !== 0) return usageDiff;
-
-    const lastUsedDiff = toEpochMs(b.lastUsedAt) - toEpochMs(a.lastUsedAt);
-    if (lastUsedDiff !== 0) return lastUsedDiff;
-
-    const createdDiff = toEpochMs(b.createdAt) - toEpochMs(a.createdAt);
-    if (createdDiff !== 0) return createdDiff;
-
-    return b.id - a.id;
-  });
-
+  copy.sort(compareMostUsed);
   return copy.slice(0, Math.max(0, limit));
 }

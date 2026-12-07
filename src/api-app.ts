@@ -54,8 +54,23 @@ export const SEARCH_RATE_LIMIT_MAX = 12;
 export const SEARCH_RATE_WINDOW_MS = 60_000;
 export const CLASSIFY_RATE_LIMIT_MAX = 20;
 export const CLASSIFY_RATE_WINDOW_MS = 60_000;
+export const USAGE_RATE_LIMIT_MAX = 45;
+export const USAGE_RATE_WINDOW_MS = 60_000;
 export const AI_SEARCH_MAX_CANDIDATES = 80;
 export const AI_SEARCH_CACHE_TTL_MS = 60_000;
+
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline' https:",
+  "font-src 'self' data: https:",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseapp.com wss://*.firebaseio.com",
+  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+].join('; ');
 
 export interface ApiAppDeps {
   verifyIdToken?: VerifyIdTokenFn;
@@ -181,6 +196,7 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
       'camera=(), microphone=(), geolocation=()'
     );
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
     next();
   });
 
@@ -452,6 +468,19 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id <= 0) {
         return res.status(400).json({ error: 'Invalid resource ID.' });
+      }
+
+      const clientIp = req.ip || 'unknown';
+      const rateAllowed = await deps.checkAndRecordSearchRateLimit(
+        clientIp,
+        USAGE_RATE_LIMIT_MAX,
+        USAGE_RATE_WINDOW_MS,
+        'usage'
+      );
+      if (!rateAllowed) {
+        return res.status(429).json({
+          error: 'Too many usage updates right now. Please slow down briefly.',
+        });
       }
 
       const admin = isAdminUser(req.user);

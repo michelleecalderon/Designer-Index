@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Flame } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
 import { getSafeHref } from '../utils/url.ts';
+
+export const MOST_USED_MAX_ITEMS = 8;
 
 interface MostUsedCarouselProps {
   items: ResourceItem[];
@@ -13,8 +22,10 @@ interface MostUsedCarouselProps {
 }
 
 /**
- * Horizontal snap carousel rendered directly above the search bar showing
- * compact frosted cards (linked title, description, category) of the most-used items.
+ * Horizontal snap carousel above the search bar showing up to 8 most-used resources.
+ * When cards overflow the viewport, it forms a seamless 3-set infinite ring so
+ * scrolling or stepping past the 8th item glides smoothly into the 1st item (and vice versa),
+ * while clone sets remain hidden from keyboard tab order and assistive technologies.
  */
 export function MostUsedCarousel({
   items,
@@ -23,63 +34,211 @@ export function MostUsedCarousel({
   onInspect,
   onTrackVisit,
 }: MostUsedCarouselProps) {
-  const trackRef = useRef<HTMLDivElement | null>(null);
-  const [canScrollPrev, setCanScrollPrev] = useState(false);
-  const [canScrollNext, setCanScrollNext] = useState(false);
+  const boundedItems = useMemo(
+    () => items.slice(0, MOST_USED_MAX_ITEMS),
+    [items]
+  );
 
-  const syncScrollBounds = useCallback(() => {
-    const el = trackRef.current;
-    if (!el) {
-      setCanScrollPrev(false);
-      setCanScrollNext(false);
-      return;
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
+  const programScrollTimerRef = useRef<number | null>(null);
+  const isNormalizingRef = useRef(false);
+  const isProgrammaticScrollRef = useRef(false);
+  const prevShouldLoopRef = useRef(false);
+
+  const [shouldLoop, setShouldLoop] = useState(false);
+
+  const getSegmentWidth = useCallback((el: HTMLDivElement): number => {
+    const firstSetCard = el.querySelector<HTMLElement>(
+      '[data-carousel-set="1"][data-card-index="0"]'
+    );
+    const prevSetCard = el.querySelector<HTMLElement>(
+      '[data-carousel-set="0"][data-card-index="0"]'
+    );
+    if (firstSetCard && prevSetCard) {
+      const span = firstSetCard.offsetLeft - prevSetCard.offsetLeft;
+      if (span > 0) return span;
     }
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    setCanScrollPrev(el.scrollLeft > 2);
-    setCanScrollNext(maxScroll > 2 && el.scrollLeft < maxScroll - 2);
+
+    const cards = Array.from(
+      el.querySelectorAll<HTMLElement>('[data-carousel-set="1"]')
+    );
+    if (cards.length > 0) {
+      const first = cards[0];
+      const last = cards[cards.length - 1];
+      const gap = cards.length > 1 ? cards[1].offsetLeft - (first.offsetLeft + first.offsetWidth) : 12;
+      return last.offsetLeft + last.offsetWidth - first.offsetLeft + Math.max(0, gap);
+    }
+
+    return 0;
   }, []);
 
-  useEffect(() => {
-    const rafId = window.requestAnimationFrame(syncScrollBounds);
+  const normalizeLoopOffset = useCallback(
+    (el: HTMLDivElement) => {
+      if (!shouldLoop || isNormalizingRef.current) return;
+      const segmentWidth = getSegmentWidth(el);
+      if (segmentWidth <= 0) return;
+
+      const current = el.scrollLeft;
+      let target: number | null = null;
+
+      if (current < segmentWidth * 0.5) {
+        target = current + segmentWidth;
+      } else if (current >= segmentWidth * 1.5) {
+        target = current - segmentWidth;
+      }
+
+      if (target !== null) {
+        isNormalizingRef.current = true;
+        el.scrollTo({ left: target, behavior: 'auto' });
+        window.requestAnimationFrame(() => {
+          isNormalizingRef.current = false;
+        });
+      }
+    },
+    [getSegmentWidth, shouldLoop]
+  );
+
+  // Measure whether the bounded items overflow the container width to enable infinite ring looping.
+  useLayoutEffect(() => {
     const el = trackRef.current;
+    if (!el || loading || boundedItems.length <= 1) {
+      setShouldLoop(false);
+      return;
+    }
+
+    const checkOverflow = () => {
+      if (!trackRef.current) return;
+      const containerWidth = trackRef.current.clientWidth;
+      const cards = Array.from(
+        trackRef.current.querySelectorAll<HTMLElement>('[data-carousel-set="1"]')
+      );
+      if (cards.length <= 1 || containerWidth <= 0) {
+        setShouldLoop(false);
+        return;
+      }
+      const first = cards[0];
+      const last = cards[cards.length - 1];
+      const contentWidth = last.offsetLeft + last.offsetWidth - first.offsetLeft;
+      setShouldLoop(contentWidth > containerWidth + 4);
+    };
+
+    checkOverflow();
+
     let observer: ResizeObserver | null = null;
-    if (el && typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(syncScrollBounds);
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(checkOverflow);
       observer.observe(el);
     }
-    window.addEventListener('resize', syncScrollBounds, { passive: true });
+    window.addEventListener('resize', checkOverflow, { passive: true });
     return () => {
-      window.cancelAnimationFrame(rafId);
       observer?.disconnect();
-      window.removeEventListener('resize', syncScrollBounds);
+      window.removeEventListener('resize', checkOverflow);
     };
-  }, [items, loading, syncScrollBounds]);
+  }, [boundedItems, loading]);
+
+  // Center track on the middle primary set (set 1) whenever looping activates.
+  useLayoutEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+
+    if (shouldLoop && !prevShouldLoopRef.current) {
+      const segmentWidth = getSegmentWidth(el);
+      if (segmentWidth > 0) {
+        isNormalizingRef.current = true;
+        el.scrollTo({ left: segmentWidth, behavior: 'auto' });
+        window.requestAnimationFrame(() => {
+          isNormalizingRef.current = false;
+        });
+      }
+    }
+    prevShouldLoopRef.current = shouldLoop;
+  }, [shouldLoop, boundedItems, getSegmentWidth]);
+
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+      if (programScrollTimerRef.current !== null) {
+        window.clearTimeout(programScrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    const el = trackRef.current;
+    if (!el || !shouldLoop || isNormalizingRef.current) return;
+
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+
+    // Re-center silently after scrolling / snap momentum settles.
+    const delay = isProgrammaticScrollRef.current ? 160 : 120;
+    settleTimerRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+      if (trackRef.current) {
+        normalizeLoopOffset(trackRef.current);
+      }
+    }, delay);
+  }, [normalizeLoopOffset, shouldLoop]);
 
   const scrollByStep = (direction: -1 | 1) => {
     const el = trackRef.current;
-    if (!el) return;
-    const step = Math.max(240, Math.round(el.clientWidth * 0.8));
+    if (!el || !shouldLoop) return;
+
+    const segmentWidth = getSegmentWidth(el);
+    if (segmentWidth <= 0) return;
+
+    const step = Math.min(
+      Math.max(240, Math.round(el.clientWidth * 0.78)),
+      Math.max(260, Math.round(segmentWidth * 0.45))
+    );
+
+    // Ensure enough track runway before starting a smooth glide near clones' outer edges.
+    if (direction < 0 && el.scrollLeft - step < 8) {
+      isNormalizingRef.current = true;
+      el.scrollTo({ left: el.scrollLeft + segmentWidth, behavior: 'auto' });
+      isNormalizingRef.current = false;
+    } else if (
+      direction > 0 &&
+      el.scrollLeft + step + el.clientWidth > el.scrollWidth - 8
+    ) {
+      isNormalizingRef.current = true;
+      el.scrollTo({ left: el.scrollLeft - segmentWidth, behavior: 'auto' });
+      isNormalizingRef.current = false;
+    }
+
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    isProgrammaticScrollRef.current = true;
+    if (programScrollTimerRef.current !== null) {
+      window.clearTimeout(programScrollTimerRef.current);
+    }
+    programScrollTimerRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+      if (trackRef.current) {
+        normalizeLoopOffset(trackRef.current);
+      }
+    }, prefersReducedMotion ? 30 : 420);
+
     el.scrollBy({
       left: direction * step,
       behavior: prefersReducedMotion ? 'auto' : 'smooth',
     });
   };
 
-  if (!loading && items.length === 0) {
+  if (!loading && boundedItems.length === 0) {
     return null;
   }
 
-  const edgeMask =
-    canScrollPrev && canScrollNext
-      ? 'linear-gradient(to right, transparent 0%, black 22px, black calc(100% - 22px), transparent 100%)'
-      : canScrollPrev
-        ? 'linear-gradient(to right, transparent 0%, black 22px, black 100%)'
-        : canScrollNext
-          ? 'linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%)'
-          : undefined;
+  const setsToRender = shouldLoop ? [0, 1, 2] : [1];
+  const edgeMask = shouldLoop
+    ? 'linear-gradient(to right, transparent 0%, black 22px, black calc(100% - 22px), transparent 100%)'
+    : undefined;
 
   return (
     <section
@@ -93,25 +252,28 @@ export function MostUsedCarousel({
           <h2 className="text-xs font-semibold tracking-tight text-ink">
             Most Used
           </h2>
+          {!loading && boundedItems.length > 0 && (
+            <span className="text-[11px] font-normal tabular-nums text-ink-muted">
+              · {boundedItems.length}
+            </span>
+          )}
         </div>
 
-        {!loading && items.length > 1 && (
+        {!loading && shouldLoop && (
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => scrollByStep(-1)}
-              disabled={!canScrollPrev}
               aria-label="Previous most used resources"
-              className="motion-press glass-control w-7 h-7 rounded-full inline-flex items-center justify-center bg-card border border-hairline hover:border-hairline-strong text-ink disabled:opacity-35 disabled:cursor-default cursor-pointer"
+              className="motion-press glass-control w-7 h-7 rounded-full inline-flex items-center justify-center bg-card border border-hairline hover:border-hairline-strong text-ink cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => scrollByStep(1)}
-              disabled={!canScrollNext}
               aria-label="Next most used resources"
-              className="motion-press glass-control w-7 h-7 rounded-full inline-flex items-center justify-center bg-card border border-hairline hover:border-hairline-strong text-ink disabled:opacity-35 disabled:cursor-default cursor-pointer"
+              className="motion-press glass-control w-7 h-7 rounded-full inline-flex items-center justify-center bg-card border border-hairline hover:border-hairline-strong text-ink cursor-pointer"
             >
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -138,92 +300,100 @@ export function MostUsedCarousel({
       ) : (
         <div
           ref={trackRef}
-          onScroll={syncScrollBounds}
+          onScroll={handleScroll}
           style={
             edgeMask
               ? { maskImage: edgeMask, WebkitMaskImage: edgeMask }
               : undefined
           }
-          className="flex items-stretch gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory scrollbar-none py-1.5 -my-1.5"
+          className="relative flex items-stretch gap-3 overflow-x-auto snap-x snap-mandatory scrollbar-none py-1.5 -my-1.5"
         >
-          {items.map((item) => {
-            const safeHref = getSafeHref(item.url);
-            const safeRepoHref = getSafeHref(item.repoUrl);
-            const primaryHref =
-              item.itemType === 'repo'
-                ? safeRepoHref ?? safeHref
-                : safeHref ?? safeRepoHref;
-            const categoryAccent = getCategoryAccent(item.category);
-            const isHighlighted =
-              selectedCategory !== 'All' && selectedCategory === item.category;
+          {setsToRender.map((setIndex) => {
+            const isClone = setIndex !== 1;
+            return boundedItems.map((item, cardIndex) => {
+              const safeHref = getSafeHref(item.url);
+              const safeRepoHref = getSafeHref(item.repoUrl);
+              const primaryHref =
+                item.itemType === 'repo'
+                  ? safeRepoHref ?? safeHref
+                  : safeHref ?? safeRepoHref;
+              const categoryAccent = getCategoryAccent(item.category);
+              const isHighlighted =
+                selectedCategory !== 'All' && selectedCategory === item.category;
 
-            return (
-              <article
-                key={item.id}
-                className={`motion-card glass-surface glass-surface-hover group relative shrink-0 snap-start w-[78%] min-[480px]:w-[248px] sm:w-[258px] lg:w-[268px] bg-card border rounded-[18px] p-3.5 ${
-                  isHighlighted
-                    ? categoryAccent.cardSurface
-                    : 'border-hairline hover:border-hairline-strong'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={(e) => onInspect(item, e.currentTarget)}
-                  aria-label={`Open full details for ${item.title}`}
-                  className="absolute inset-0 z-0 rounded-[18px] cursor-pointer focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2"
-                />
+              return (
+                <article
+                  key={`${setIndex}-${item.id}`}
+                  data-carousel-set={setIndex}
+                  data-card-index={cardIndex}
+                  aria-hidden={isClone ? 'true' : undefined}
+                  className={`motion-card glass-surface glass-surface-hover group relative shrink-0 snap-start w-[78%] min-[480px]:w-[248px] sm:w-[258px] lg:w-[268px] bg-card border rounded-[18px] p-3.5 ${
+                    isHighlighted
+                      ? categoryAccent.cardSurface
+                      : 'border-hairline hover:border-hairline-strong'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    tabIndex={isClone ? -1 : undefined}
+                    onClick={(e) => onInspect(item, e.currentTarget)}
+                    aria-label={`Open full details for ${item.title}`}
+                    className="absolute inset-0 z-0 rounded-[18px] cursor-pointer focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2"
+                  />
 
-                <div className="relative z-10 pointer-events-none h-full flex flex-col justify-between gap-2.5">
-                  <div className="min-w-0">
-                    {primaryHref ? (
-                      <a
-                        href={primaryHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onTrackVisit?.(item);
-                        }}
-                        aria-label={`Visit ${item.title} (opens in new tab)`}
-                        className="pointer-events-auto inline-flex items-center gap-1 max-w-full font-display text-[14px] font-semibold text-ink leading-snug hover:underline underline-offset-4 decoration-ink/40 rounded-[4px]"
+                  <div className="relative z-10 pointer-events-none h-full flex flex-col justify-between gap-2.5">
+                    <div className="min-w-0">
+                      {primaryHref ? (
+                        <a
+                          href={primaryHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          tabIndex={isClone ? -1 : undefined}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onTrackVisit?.(item);
+                          }}
+                          aria-label={`Visit ${item.title} (opens in new tab)`}
+                          className="pointer-events-auto inline-flex items-center gap-1 max-w-full font-display text-[14px] font-semibold text-ink leading-snug hover:underline underline-offset-4 decoration-ink/40 rounded-[4px]"
+                        >
+                          <span className="truncate">{item.title}</span>
+                          <ArrowUpRight
+                            className="w-3.5 h-3.5 text-ink-muted shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      ) : (
+                        <h3 className="font-display text-[14px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink/35 truncate">
+                          {item.title}
+                        </h3>
+                      )}
+
+                      <p className="mt-1 text-[12.5px] text-ink-secondary leading-relaxed line-clamp-2">
+                        {item.description}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-[11.5px] min-w-0">
+                      <span
+                        aria-hidden="true"
+                        style={{ backgroundColor: categoryAccent.color }}
+                        className="w-2 h-2 rounded-full shrink-0"
+                      />
+                      <span
+                        style={{ color: categoryAccent.color }}
+                        className={
+                          isHighlighted
+                            ? 'font-semibold truncate'
+                            : 'font-medium truncate'
+                        }
                       >
-                        <span className="truncate">{item.title}</span>
-                        <ArrowUpRight
-                          className="w-3.5 h-3.5 text-ink-muted shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                          aria-hidden="true"
-                        />
-                      </a>
-                    ) : (
-                      <h3 className="font-display text-[14px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink/35 truncate">
-                        {item.title}
-                      </h3>
-                    )}
-
-                    <p className="mt-1 text-[12.5px] text-ink-secondary leading-relaxed line-clamp-2">
-                      {item.description}
-                    </p>
+                        {item.category}
+                      </span>
+                    </div>
                   </div>
-
-                  <div className="flex items-center gap-1.5 text-[11.5px] min-w-0">
-                    <span
-                      aria-hidden="true"
-                      style={{ backgroundColor: categoryAccent.color }}
-                      className="w-2 h-2 rounded-full shrink-0"
-                    />
-                    <span
-                      style={{ color: categoryAccent.color }}
-                      className={
-                        isHighlighted
-                          ? 'font-semibold truncate'
-                          : 'font-medium truncate'
-                      }
-                    >
-                      {item.category}
-                    </span>
-                  </div>
-                </div>
-              </article>
-            );
+                </article>
+              );
+            });
           })}
         </div>
       )}

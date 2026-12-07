@@ -294,6 +294,10 @@ describe('Admin authorization HTTP routes', () => {
         okHealthRes.headers.get('cross-origin-opener-policy'),
         'same-origin-allow-popups'
       );
+      const csp = okHealthRes.headers.get('content-security-policy') ?? '';
+      assert.ok(csp.includes("object-src 'none'"));
+      assert.ok(csp.includes("base-uri 'self'"));
+      assert.ok(!csp.includes("frame-ancestors 'none'"));
       const okHealthBody = (await okHealthRes.json()) as {
         ok: boolean;
         db: string;
