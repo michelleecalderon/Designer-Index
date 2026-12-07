@@ -7,15 +7,21 @@ import express, {
 } from 'express';
 import { checkDatabaseHealth } from './db/index.ts';
 import {
+  bulkCreateResources,
   bulkOperateResources,
   createResource,
   deleteResource,
+  findDuplicateResourceMatches,
   getAISearchCandidates,
   getAllResourcesForAdmin,
   getExistingTagVocabulary,
   getPublicResources,
+  getResourcesCount,
   incrementResourceUsage,
   updateResource,
+  type DuplicateLookupCandidate,
+  type DuplicateLookupRow,
+  type ResourceQueryOptions,
   type ResourceWriteInput,
 } from './db/resources.ts';
 import {
@@ -43,9 +49,12 @@ import {
   type VerifyIdTokenFn,
 } from './middleware/auth.ts';
 import {
+  CSV_IMPORT_CHUNK_SIZE,
+  getResourceDuplicateKeys,
   MAX_CSV_IMPORT_BYTES,
   parseCsvImportRows,
   serializeResourcesToCsv,
+  type CsvDuplicateMode,
   type CsvImportRowError,
   type CsvResourceRecord,
 } from './shared/csv.ts';
@@ -81,14 +90,22 @@ const CONTENT_SECURITY_POLICY = [
 export interface ApiAppDeps {
   verifyIdToken?: VerifyIdTokenFn;
   checkDatabaseHealth: () => Promise<boolean>;
-  getPublicResources: () => Promise<unknown[]>;
-  getAllResourcesForAdmin: () => Promise<unknown[]>;
+  getPublicResources: (options?: ResourceQueryOptions) => Promise<unknown[]>;
+  getAllResourcesForAdmin: (options?: ResourceQueryOptions) => Promise<unknown[]>;
+  getResourcesCount: (includePrivate: boolean) => Promise<number>;
+  findDuplicateResourceMatches: (
+    candidates: DuplicateLookupCandidate[]
+  ) => Promise<DuplicateLookupRow[]>;
   getAISearchCandidates: (
     query: string,
     includePrivate: boolean,
     maxCandidates?: number
   ) => Promise<SearchableResource[]>;
   createResource: (input: ResourceWriteInput) => Promise<unknown>;
+  bulkCreateResources: (
+    inputs: ResourceWriteInput[],
+    chunkSize?: number
+  ) => Promise<unknown[]>;
   updateResource: (
     id: number,
     input: Partial<ResourceWriteInput>
@@ -141,8 +158,11 @@ const DEFAULT_DEPS: ApiAppDeps = {
   checkDatabaseHealth,
   getPublicResources,
   getAllResourcesForAdmin,
+  getResourcesCount,
+  findDuplicateResourceMatches,
   getAISearchCandidates,
   createResource,
+  bulkCreateResources,
   updateResource,
   deleteResource,
   bulkOperateResources,
@@ -212,8 +232,8 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
     next();
   });
 
-  // Parse JSON request bodies cleanly (for resource CRUD and AI classification).
-  app.use(express.json({ limit: '1mb' }));
+  // Parse JSON request bodies cleanly (for resource CRUD, AI classification, and CSV imports).
+  app.use(express.json({ limit: '2.5mb' }));
 
   // Live health check verifying both Express and Cloud SQL responsiveness.
   app.get('/api/health', async (_req, res) => {
@@ -250,17 +270,65 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
   });
 
   // Returns public resources (is_public = true) to visitors, or all resources to the verified admin.
+  // Supports optional ?limit=&offset= pagination parameters while preserving bounded full-index responses.
   app.get('/api/resources', attachOptionalAuth, async (req: AuthRequest, res) => {
     try {
       res.setHeader('Vary', 'Authorization');
       const admin = isAdminUser(req.user);
       res.setHeader('Cache-Control', 'no-store');
+
+      const rawLimit = req.query.limit;
+      const rawOffset = req.query.offset;
+      const hasPaginationParams =
+        rawLimit !== undefined || rawOffset !== undefined;
+
+      const parsedLimit =
+        typeof rawLimit === 'string' && rawLimit.trim() !== ''
+          ? Number(rawLimit)
+          : undefined;
+      const parsedOffset =
+        typeof rawOffset === 'string' && rawOffset.trim() !== ''
+          ? Number(rawOffset)
+          : undefined;
+
+      if (
+        parsedLimit !== undefined &&
+        (!Number.isInteger(parsedLimit) || parsedLimit <= 0)
+      ) {
+        return res.status(400).json({ error: 'Invalid limit parameter.' });
+      }
+      if (
+        parsedOffset !== undefined &&
+        (!Number.isInteger(parsedOffset) || parsedOffset < 0)
+      ) {
+        return res.status(400).json({ error: 'Invalid offset parameter.' });
+      }
+
+      const queryOptions: ResourceQueryOptions = {
+        limit: parsedLimit,
+        offset: parsedOffset,
+      };
+
       const items = admin
-        ? await deps.getAllResourcesForAdmin()
-        : await deps.getPublicResources();
+        ? await deps.getAllResourcesForAdmin(queryOptions)
+        : await deps.getPublicResources(queryOptions);
+
+      let totalCount = items.length;
+      if (
+        hasPaginationParams &&
+        ('getResourcesCount' in overrides ||
+          deps.getResourcesCount === DEFAULT_DEPS.getResourcesCount)
+      ) {
+        try {
+          totalCount = await deps.getResourcesCount(admin);
+        } catch {
+          totalCount = items.length;
+        }
+      }
 
       res.json({
         items,
+        totalCount,
         isAdmin: admin,
       });
     } catch (error) {
@@ -290,7 +358,10 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
     }
   });
 
-  // Admin-only CSV backup import (upserts matching entries by id, URL, or title+type; inserts new entries; reports per-row errors).
+  // Admin-only CSV backup & Notion link import:
+  // - Supports duplicateMode: 'skip' (default) or 'update'
+  // - Deduplicates against indexed DB matches AND within the same uploaded CSV file
+  // - Inserts new records in chunked database transactions
   app.post('/api/resources/import', requireAdmin, async (req: AuthRequest, res) => {
     const rawCsv = typeof req.body?.csv === 'string' ? req.body.csv : '';
     if (!rawCsv.trim()) {
@@ -300,8 +371,19 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
     }
     if (Buffer.byteLength(rawCsv, 'utf8') > MAX_CSV_IMPORT_BYTES) {
       return res.status(413).json({
-        error: 'CSV file is too large (max 900 KB per import).',
+        error: 'CSV file is too large (max 2 MB per import).',
       });
+    }
+
+    const rawDuplicateMode = req.body?.duplicateMode;
+    let duplicateMode: CsvDuplicateMode = 'skip';
+    if (rawDuplicateMode !== undefined) {
+      if (rawDuplicateMode !== 'skip' && rawDuplicateMode !== 'update') {
+        return res.status(400).json({
+          error: 'duplicateMode must be either "skip" or "update".',
+        });
+      }
+      duplicateMode = rawDuplicateMode;
     }
 
     let parsedImport: ReturnType<typeof parseCsvImportRows>;
@@ -317,33 +399,42 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
     }
 
     try {
-      const existingItems =
-        (await deps.getAllResourcesForAdmin()) as CsvResourceRecord[];
+      const lookupCandidates: DuplicateLookupCandidate[] =
+        parsedImport.validRows.map((row) => ({
+          id: row.id,
+          title: row.payload.title,
+          url: row.payload.url,
+          repoUrl: row.payload.repoUrl,
+        }));
 
-      const byId = new Map<number, CsvResourceRecord>();
-      const byUrl = new Map<string, CsvResourceRecord>();
-      const byRepoUrl = new Map<string, CsvResourceRecord>();
-      const byTitleType = new Map<string, CsvResourceRecord>();
+      const useDirectDuplicateQuery =
+        'findDuplicateResourceMatches' in overrides ||
+        !('getAllResourcesForAdmin' in overrides);
 
-      const indexRecord = (record: CsvResourceRecord) => {
+      const existingItems: DuplicateLookupRow[] = useDirectDuplicateQuery
+        ? await deps.findDuplicateResourceMatches(lookupCandidates)
+        : ((await deps.getAllResourcesForAdmin()) as DuplicateLookupRow[]);
+
+      const byId = new Map<number, DuplicateLookupRow>();
+      const byCanonicalUrl = new Map<string, DuplicateLookupRow>();
+      const byTitle = new Map<string, DuplicateLookupRow>();
+
+      const indexExistingRecord = (record: DuplicateLookupRow) => {
         if (!record || typeof record.id !== 'number') return;
         byId.set(record.id, record);
-        if (record.url) {
-          byUrl.set(record.url.trim().toLowerCase(), record);
+        const { urlKeys, titleKey } = getResourceDuplicateKeys(record);
+        for (const key of urlKeys) {
+          if (!byCanonicalUrl.has(key)) {
+            byCanonicalUrl.set(key, record);
+          }
         }
-        if (record.repoUrl) {
-          byRepoUrl.set(record.repoUrl.trim().toLowerCase(), record);
-        }
-        if (record.title && record.itemType) {
-          byTitleType.set(
-            `${record.itemType.toLowerCase()}::${record.title.trim().toLowerCase()}`,
-            record
-          );
+        if (titleKey && !byTitle.has(titleKey)) {
+          byTitle.set(titleKey, record);
         }
       };
 
       for (const existing of existingItems) {
-        indexRecord(existing);
+        indexExistingRecord(existing);
       }
 
       const dbUser =
@@ -353,53 +444,141 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
 
       let created = 0;
       let updated = 0;
+      let duplicatesSkipped = 0;
       const errors: CsvImportRowError[] = [...parsedImport.errors];
 
-      for (const row of parsedImport.validRows) {
-        const match =
-          (row.id !== null ? byId.get(row.id) : undefined) ??
-          (row.payload.url
-            ? byUrl.get(row.payload.url.trim().toLowerCase())
-            : undefined) ??
-          (row.payload.repoUrl
-            ? byRepoUrl.get(row.payload.repoUrl.trim().toLowerCase())
-            : undefined) ??
-          byTitleType.get(
-            `${row.payload.itemType.toLowerCase()}::${row.payload.title.trim().toLowerCase()}`
-          );
+      const seenInFileUrlKeys = new Set<string>();
+      const seenInFileTitleKeys = new Set<string>();
+      const pendingBatchInserts: Array<{
+        rowNumber: number;
+        input: ResourceWriteInput;
+      }> = [];
 
-        try {
-          if (match) {
+      for (const row of parsedImport.validRows) {
+        const { urlKeys, titleKey } = getResourceDuplicateKeys(row.payload);
+
+        // Catch duplicates repeated inside the same CSV file (e.g. trailing-slash variants)
+        const isInFileDuplicate =
+          urlKeys.some((key) => seenInFileUrlKeys.has(key)) ||
+          Boolean(titleKey && seenInFileTitleKeys.has(titleKey));
+
+        for (const key of urlKeys) seenInFileUrlKeys.add(key);
+        if (titleKey) seenInFileTitleKeys.add(titleKey);
+
+        if (isInFileDuplicate) {
+          duplicatesSkipped += 1;
+          continue;
+        }
+
+        let match: DuplicateLookupRow | undefined =
+          row.id !== null ? byId.get(row.id) : undefined;
+        if (!match) {
+          for (const key of urlKeys) {
+            const urlHit = byCanonicalUrl.get(key);
+            if (urlHit) {
+              match = urlHit;
+              break;
+            }
+          }
+        }
+        if (!match && titleKey) {
+          match = byTitle.get(titleKey);
+        }
+
+        if (match) {
+          if (duplicateMode === 'skip') {
+            duplicatesSkipped += 1;
+            continue;
+          }
+
+          try {
             const saved = (await deps.updateResource(
               match.id,
               row.payload
-            )) as CsvResourceRecord | null;
+            )) as DuplicateLookupRow | null;
             if (saved) {
-              indexRecord(saved);
+              indexExistingRecord(saved);
               updated += 1;
             } else {
-              const inserted = (await deps.createResource({
-                ...row.payload,
-                userId: dbUser?.id ?? null,
-              })) as CsvResourceRecord;
-              indexRecord(inserted);
-              created += 1;
+              pendingBatchInserts.push({
+                rowNumber: row.rowNumber,
+                input: {
+                  ...row.payload,
+                  userId: dbUser?.id ?? null,
+                  ...(row.createdAt ? { createdAt: row.createdAt } : {}),
+                },
+              });
             }
-          } else {
-            const inserted = (await deps.createResource({
-              ...row.payload,
-              userId: dbUser?.id ?? null,
-            })) as CsvResourceRecord;
-            indexRecord(inserted);
-            created += 1;
+          } catch (rowError) {
+            console.error(`CSV import update row ${row.rowNumber} failed:`, rowError);
+            errors.push({
+              row: row.rowNumber,
+              title: row.payload.title,
+              error: 'Could not update this row in the database.',
+            });
           }
-        } catch (rowError) {
-          console.error(`CSV import row ${row.rowNumber} failed:`, rowError);
-          errors.push({
-            row: row.rowNumber,
-            title: row.payload.title,
-            error: 'Could not save this row to the database.',
-          });
+          continue;
+        }
+
+        pendingBatchInserts.push({
+          rowNumber: row.rowNumber,
+          input: {
+            ...row.payload,
+            userId: dbUser?.id ?? null,
+            ...(row.createdAt ? { createdAt: row.createdAt } : {}),
+          },
+        });
+      }
+
+      if (pendingBatchInserts.length > 0) {
+        const useBulkInsert =
+          'bulkCreateResources' in overrides ||
+          !('createResource' in overrides);
+
+        if (useBulkInsert) {
+          for (
+            let i = 0;
+            i < pendingBatchInserts.length;
+            i += CSV_IMPORT_CHUNK_SIZE
+          ) {
+            const chunk = pendingBatchInserts.slice(
+              i,
+              i + CSV_IMPORT_CHUNK_SIZE
+            );
+            try {
+              const inserted = await deps.bulkCreateResources(
+                chunk.map((item) => item.input),
+                CSV_IMPORT_CHUNK_SIZE
+              );
+              created += inserted.length;
+            } catch (chunkError) {
+              console.error('CSV chunked batch insert failed:', chunkError);
+              for (const entry of chunk) {
+                errors.push({
+                  row: entry.rowNumber,
+                  title: entry.input.title,
+                  error: 'Could not save this row to the database.',
+                });
+              }
+            }
+          }
+        } else {
+          for (const entry of pendingBatchInserts) {
+            try {
+              await deps.createResource(entry.input);
+              created += 1;
+            } catch (rowError) {
+              console.error(
+                `CSV import insert row ${entry.rowNumber} failed:`,
+                rowError
+              );
+              errors.push({
+                row: entry.rowNumber,
+                title: entry.input.title,
+                error: 'Could not save this row to the database.',
+              });
+            }
+          }
         }
       }
 
@@ -413,7 +592,9 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
         totalRows: parsedImport.totalRows,
         created,
         updated,
-        skipped: errors.length,
+        duplicatesSkipped,
+        skipped: duplicatesSkipped + errors.length,
+        duplicateMode,
         errors,
       });
     } catch (error) {
@@ -723,7 +904,7 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
       if (err.type === 'entity.too.large') {
         return res
           .status(413)
-          .json({ error: 'Request payload is too large (max 1 MB).' });
+          .json({ error: 'Request payload is too large (max 2.5 MB).' });
       }
       console.error('Unhandled API error:', err);
       return res

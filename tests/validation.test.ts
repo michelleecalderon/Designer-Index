@@ -200,7 +200,7 @@ describe('Payload validation and normalization', () => {
     const badDescription = validateResourcePayload({
       itemType: 'note',
       title: 'Valid Title',
-      description: 'D'.repeat(501),
+      description: 'D'.repeat(1001),
       category: 'Other',
       pricing: 'N/A',
     });

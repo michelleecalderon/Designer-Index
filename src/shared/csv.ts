@@ -7,6 +7,7 @@ import {
   type ResourceMeta,
   type ResourcePricing,
 } from './constants.ts';
+import { normalizeUrlForCompare } from './tags.ts';
 import {
   sanitizeResourceMeta,
   validateResourcePayload,
@@ -30,8 +31,11 @@ export const CSV_COLUMNS = [
   'updatedAt',
 ] as const;
 
-export const MAX_CSV_IMPORT_BYTES = 900_000;
-export const MAX_CSV_IMPORT_ROWS = 1000;
+export const MAX_CSV_IMPORT_BYTES = 2_000_000;
+export const MAX_CSV_IMPORT_ROWS = 2000;
+export const CSV_IMPORT_CHUNK_SIZE = 50;
+
+export type CsvDuplicateMode = 'skip' | 'update';
 
 export interface CsvResourceRecord {
   id: number;
@@ -59,6 +63,7 @@ export interface CsvImportRowError {
 export interface CsvValidImportRow {
   rowNumber: number;
   id: number | null;
+  createdAt?: Date;
   payload: ValidatedResourcePayload;
 }
 
@@ -222,13 +227,20 @@ const HEADER_ALIASES: Record<string, (typeof CSV_COLUMNS)[number]> = {
   name: 'title',
   description: 'description',
   desc: 'description',
+  summary: 'description',
   category: 'category',
   pricing: 'pricing',
   price: 'pricing',
   tags: 'tags',
+  tag: 'tags',
+  usecasetags: 'tags',
+  keywords: 'tags',
+  labels: 'tags',
   url: 'url',
   website: 'url',
   link: 'url',
+  linkurl: 'url',
+  sourceurl: 'url',
   repourl: 'repoUrl',
   repository: 'repoUrl',
   github: 'repoUrl',
@@ -242,7 +254,121 @@ const HEADER_ALIASES: Record<string, (typeof CSV_COLUMNS)[number]> = {
   public: 'isPublic',
   visibility: 'isPublic',
   createdat: 'createdAt',
+  dateadded: 'createdAt',
+  added: 'createdAt',
+  created: 'createdAt',
+  date: 'createdAt',
   updatedat: 'updatedAt',
+  updated: 'updatedAt',
+  lasteditedtime: 'updatedAt',
+};
+
+const CATEGORY_ALIASES: Record<string, ResourceCategory> = {
+  // UI Inspiration
+  'ui inspiration': 'UI Inspiration',
+  inspiration: 'UI Inspiration',
+  'design inspiration': 'UI Inspiration',
+  'web inspiration': 'UI Inspiration',
+  inspo: 'UI Inspiration',
+  gallery: 'UI Inspiration',
+
+  // Design Tools
+  'design tools': 'Design Tools',
+  'design tool': 'Design Tools',
+  'ui library': 'Design Tools',
+  'ui libraries': 'Design Tools',
+  'component library': 'Design Tools',
+  'component libraries': 'Design Tools',
+  components: 'Design Tools',
+  tool: 'Design Tools',
+  tools: 'Design Tools',
+  'dev tool': 'Design Tools',
+  'dev tools': 'Design Tools',
+  'developer tool': 'Design Tools',
+  'developer tools': 'Design Tools',
+  framework: 'Design Tools',
+
+  // Icons & Illustrations
+  'icons & illustrations': 'Icons & Illustrations',
+  'icons and illustrations': 'Icons & Illustrations',
+  icon: 'Icons & Illustrations',
+  icons: 'Icons & Illustrations',
+  illustration: 'Icons & Illustrations',
+  illustrations: 'Icons & Illustrations',
+  vector: 'Icons & Illustrations',
+  vectors: 'Icons & Illustrations',
+  svg: 'Icons & Illustrations',
+
+  // Fonts
+  fonts: 'Fonts',
+  font: 'Fonts',
+  typography: 'Fonts',
+  typeface: 'Fonts',
+  typefaces: 'Fonts',
+
+  // Color Palettes
+  'color palettes': 'Color Palettes',
+  'color palette': 'Color Palettes',
+  palette: 'Color Palettes',
+  palettes: 'Color Palettes',
+  color: 'Color Palettes',
+  colors: 'Color Palettes',
+
+  // Stock Media
+  'stock media': 'Stock Media',
+  stock: 'Stock Media',
+  'stock photo': 'Stock Media',
+  'stock photos': 'Stock Media',
+  'stock video': 'Stock Media',
+  'stock videos': 'Stock Media',
+  media: 'Stock Media',
+
+  // Mockups
+  mockups: 'Mockups',
+  mockup: 'Mockups',
+
+  // Courses & Articles
+  'courses & articles': 'Courses & Articles',
+  'courses and articles': 'Courses & Articles',
+  course: 'Courses & Articles',
+  courses: 'Courses & Articles',
+  article: 'Courses & Articles',
+  articles: 'Courses & Articles',
+  reference: 'Courses & Articles',
+  references: 'Courses & Articles',
+  guide: 'Courses & Articles',
+  guides: 'Courses & Articles',
+  tutorial: 'Courses & Articles',
+  tutorials: 'Courses & Articles',
+  documentation: 'Courses & Articles',
+  docs: 'Courses & Articles',
+  blog: 'Courses & Articles',
+  reading: 'Courses & Articles',
+
+  // Job Resources
+  'job resources': 'Job Resources',
+  'job board': 'Job Resources',
+  'job boards': 'Job Resources',
+  job: 'Job Resources',
+  jobs: 'Job Resources',
+  career: 'Job Resources',
+  careers: 'Job Resources',
+  internship: 'Job Resources',
+  internships: 'Job Resources',
+
+  // AI Tools
+  'ai tools': 'AI Tools',
+  'ai tool': 'AI Tools',
+  ai: 'AI Tools',
+  agent: 'AI Tools',
+  agents: 'AI Tools',
+
+  // Prompts
+  prompts: 'Prompts',
+  prompt: 'Prompts',
+
+  // Other
+  other: 'Other',
 };
 
 function matchCanonicalItemType(raw: string): ResourceItemType | null {
@@ -253,14 +379,21 @@ function matchCanonicalItemType(raw: string): ResourceItemType | null {
   return (ITEM_TYPES.find((t) => t === clean) as ResourceItemType | undefined) ?? null;
 }
 
-function matchCanonicalCategory(raw: string): ResourceCategory | null {
-  const clean = raw.trim().toLowerCase();
+function normalizeCategoryLookupKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+export function matchCanonicalCategory(raw: string): ResourceCategory | null {
+  const clean = normalizeCategoryLookupKey(raw);
   if (!clean) return null;
-  return (
-    (CATEGORIES.find((cat) => cat.toLowerCase() === clean) as
-      | ResourceCategory
-      | undefined) ?? null
-  );
+
+  const exact = CATEGORIES.find((cat) => cat.toLowerCase() === clean);
+  if (exact) return exact;
+
+  return CATEGORY_ALIASES[clean] ?? null;
 }
 
 function matchCanonicalPricing(raw: string): ResourcePricing | null {
@@ -304,9 +437,56 @@ function parseTagsCell(raw: string): string[] {
     .filter(Boolean);
 }
 
+function parseOptionalDateCell(raw: string | undefined): Date | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const timestamp = Date.parse(trimmed);
+  if (Number.isNaN(timestamp)) return undefined;
+  const parsed = new Date(timestamp);
+  const year = parsed.getUTCFullYear();
+  if (year < 2000 || year > 2100) return undefined;
+  return parsed;
+}
+
+export function isGithubRepoUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host !== 'github.com') return false;
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    return segments.length >= 2;
+  } catch {
+    return false;
+  }
+}
+
+export function getResourceDuplicateKeys(item: {
+  title?: string | null;
+  url?: string | null;
+  repoUrl?: string | null;
+}): {
+  urlKeys: string[];
+  titleKey: string | null;
+} {
+  const urlKeys: string[] = [];
+  const normUrl = normalizeUrlForCompare(item.url);
+  if (normUrl) urlKeys.push(normUrl);
+  const normRepo = normalizeUrlForCompare(item.repoUrl);
+  if (normRepo && !urlKeys.includes(normRepo)) urlKeys.push(normRepo);
+
+  const cleanTitle = item.title?.trim().toLowerCase();
+  const titleKey = cleanTitle || null;
+
+  return { urlKeys, titleKey };
+}
+
 /**
- * Parses and validates CSV backup rows for partial import with per-row error
- * reporting so valid rows succeed even if individual rows have issues.
+ * Parses and validates CSV backup rows (including Notion link exports) for partial
+ * import with per-row error reporting so valid rows succeed cleanly.
  */
 export function parseCsvImportRows(csvText: string): CsvImportParseResult {
   const matrix = parseCsvText(csvText);
@@ -367,15 +547,25 @@ export function parseCsvImportRows(csvText: string): CsvImportParseResult {
       parsedId = numericId;
     }
 
+    let rawUrl = record.url?.trim() || null;
+    let rawRepoUrl = record.repoUrl?.trim() || null;
+
     const itemTypeRaw = record.itemType?.trim() || '';
-    const inferredType =
-      !itemTypeRaw && record.repoUrl?.trim() && !record.url?.trim()
-        ? 'repo'
-        : !itemTypeRaw && record.url?.trim()
-          ? 'link'
-          : !itemTypeRaw && record.content?.trim()
-            ? 'note'
-            : null;
+    let inferredType: ResourceItemType | null = null;
+    if (!itemTypeRaw) {
+      if (rawRepoUrl && !rawUrl) {
+        inferredType = 'repo';
+      } else if (rawUrl && isGithubRepoUrl(rawUrl) && !rawRepoUrl) {
+        inferredType = 'repo';
+        rawRepoUrl = rawUrl;
+        rawUrl = null;
+      } else if (rawUrl) {
+        inferredType = 'link';
+      } else if (record.content?.trim()) {
+        inferredType = 'note';
+      }
+    }
+
     const itemType = itemTypeRaw
       ? matchCanonicalItemType(itemTypeRaw)
       : inferredType;
@@ -451,8 +641,8 @@ export function parseCsvImportRows(csvText: string): CsvImportParseResult {
       category,
       pricing,
       tags: parseTagsCell(record.tags ?? ''),
-      url: record.url?.trim() || null,
-      repoUrl: record.repoUrl?.trim() || null,
+      url: rawUrl,
+      repoUrl: rawRepoUrl,
       content: record.content?.trim() || null,
       meta,
       isPublic,
@@ -467,9 +657,12 @@ export function parseCsvImportRows(csvText: string): CsvImportParseResult {
       return;
     }
 
+    const createdAt = parseOptionalDateCell(record.createdAt);
+
     validRows.push({
       rowNumber,
       id: parsedId,
+      ...(createdAt ? { createdAt } : {}),
       payload: validated.data,
     });
   });

@@ -45,6 +45,7 @@ import { ThemeProvider } from './context/ThemeContext.tsx';
 import type { ResourceItem, ResourceMeta } from './shared/constants.ts';
 import {
   MAX_CSV_IMPORT_BYTES,
+  type CsvDuplicateMode,
   type CsvImportRowError,
 } from './shared/csv.ts';
 import {
@@ -114,6 +115,8 @@ function ViewLoadingFallback() {
   );
 }
 
+const DIRECTORY_PAGE_SIZE = 48;
+
 function DirectoryApp() {
   const { isAdmin, authLoading, getToken, signOut } = useAuth();
 
@@ -144,6 +147,7 @@ function DirectoryApp() {
   );
   const [viewMode, setViewMode] = useState<ViewMode>(initialUrlState.viewMode);
   const [sortBy, setSortBy] = useState<SortOption>(initialUrlState.sortBy);
+  const [visibleLimit, setVisibleLimit] = useState<number>(DIRECTORY_PAGE_SIZE);
 
   // Grounded AI semantic search state (with automatic keyword fallback notice)
   const [aiMatchedIds, setAiMatchedIds] = useState<number[] | null>(null);
@@ -158,12 +162,15 @@ function DirectoryApp() {
 
   const [exportingCsv, setExportingCsv] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
+  const [duplicateMode, setDuplicateMode] = useState<CsvDuplicateMode>('skip');
   const [importSummary, setImportSummary] = useState<{
     fileName: string;
     totalRows: number;
     created: number;
     updated: number;
+    duplicatesSkipped: number;
     skipped: number;
+    duplicateMode: CsvDuplicateMode;
     errors: CsvImportRowError[];
   } | null>(null);
 
@@ -781,7 +788,7 @@ function DirectoryApp() {
     }
 
     if (file.size > MAX_CSV_IMPORT_BYTES) {
-      setActionError('CSV file is too large (max 900 KB per import).');
+      setActionError('CSV file is too large (max 2 MB per import).');
       event.target.value = '';
       return;
     }
@@ -794,7 +801,9 @@ function DirectoryApp() {
           totalRows: number;
           created: number;
           updated: number;
+          duplicatesSkipped?: number;
           skipped: number;
+          duplicateMode?: CsvDuplicateMode;
           errors: CsvImportRowError[];
         }>('/api/resources/import', {
           method: 'POST',
@@ -802,7 +811,7 @@ function DirectoryApp() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ csv: csvText }),
+          body: JSON.stringify({ csv: csvText, duplicateMode }),
           timeoutMs: 30_000,
         })
       );
@@ -816,7 +825,9 @@ function DirectoryApp() {
         totalRows: result.totalRows,
         created: result.created,
         updated: result.updated,
+        duplicatesSkipped: result.duplicatesSkipped ?? 0,
         skipped: result.skipped,
+        duplicateMode: result.duplicateMode ?? duplicateMode,
         errors: Array.isArray(result.errors) ? result.errors : [],
       });
       triggerHaptic(
@@ -955,6 +966,32 @@ function DirectoryApp() {
   latestCarouselIdsRef.current = mostUsedResources.map((row) => row.id);
   latestDirectoryIdsRef.current = filteredResources.map((row) => row.id);
 
+  useEffect(() => {
+    setVisibleLimit(DIRECTORY_PAGE_SIZE);
+  }, [
+    searchQuery,
+    typeFilter,
+    pricingFilter,
+    selectedCategory,
+    selectedTag,
+    sortBy,
+    aiMatchedIds,
+    viewMode,
+  ]);
+
+  const visibleResources = useMemo(
+    () =>
+      viewMode === 'index'
+        ? filteredResources
+        : filteredResources.slice(0, visibleLimit),
+    [filteredResources, viewMode, visibleLimit]
+  );
+
+  const remainingVisibleCount = Math.max(
+    0,
+    filteredResources.length - visibleResources.length
+  );
+
   const inspectList = useMemo(() => {
     if (!activeInspectingItem) return [];
     const resourceById = new Map(resources.map((row) => [row.id, row]));
@@ -1043,6 +1080,8 @@ function DirectoryApp() {
               actionError={actionError}
               exportingCsv={exportingCsv}
               importingCsv={importingCsv}
+              duplicateMode={duplicateMode}
+              onDuplicateModeChange={setDuplicateMode}
               importSummary={importSummary}
               onDismissImportSummary={() => setImportSummary(null)}
               onDismissActionError={() => setActionError(null)}
@@ -1238,8 +1277,11 @@ function DirectoryApp() {
                     </p>
                     <p className="mt-0.5 text-ink-secondary tabular-nums">
                       {importSummary.created} created · {importSummary.updated} updated
-                      {importSummary.skipped > 0
-                        ? ` · ${importSummary.skipped} skipped`
+                      {importSummary.duplicatesSkipped > 0
+                        ? ` · ${importSummary.duplicatesSkipped} duplicates skipped`
+                        : ''}
+                      {importSummary.errors.length > 0
+                        ? ` · ${importSummary.errors.length} ${importSummary.errors.length === 1 ? 'error' : 'errors'}`
                         : ''}{' '}
                       ({importSummary.totalRows}{' '}
                       {importSummary.totalRows === 1 ? 'row' : 'rows'})
@@ -1456,7 +1498,7 @@ function DirectoryApp() {
                 <div className="mt-5">
                   <Suspense fallback={<ViewLoadingFallback />}>
                     <ResourceList
-                      items={filteredResources}
+                      items={visibleResources}
                       isAdmin={isAdmin}
                       selectedCategory={selectedCategory}
                       selectedTag={selectedTag}
@@ -1477,7 +1519,7 @@ function DirectoryApp() {
                 <div className="mt-4">
                   <Suspense fallback={<ViewLoadingFallback />}>
                     <ResourceTable
-                      items={filteredResources}
+                      items={visibleResources}
                       isAdmin={isAdmin}
                       selectedCategory={selectedCategory}
                       selectedTag={selectedTag}
@@ -1505,7 +1547,7 @@ function DirectoryApp() {
                 </div>
               ) : (
                 <div className="mt-5 grid grid-cols-1 min-[520px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5">
-                  {filteredResources.map((item) => (
+                  {visibleResources.map((item) => (
                     <ResourceCard
                       key={item.id}
                       item={item}
@@ -1527,6 +1569,34 @@ function DirectoryApp() {
                       onDelete={handleDeleteResource}
                     />
                   ))}
+                </div>
+              )}
+
+              {remainingVisibleCount > 0 && viewMode !== 'index' && (
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs">
+                  <span className="text-ink-muted tabular-nums">
+                    Showing {visibleResources.length} of {filteredResources.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('detent');
+                      setVisibleLimit((prev) => prev + DIRECTORY_PAGE_SIZE);
+                    }}
+                    className="motion-press glass-control pad-btn-sm min-h-[36px] font-medium text-ink border border-hairline bg-card hover:bg-raised/70 rounded-[10px] whitespace-nowrap cursor-pointer"
+                  >
+                    Show {Math.min(DIRECTORY_PAGE_SIZE, remainingVisibleCount)} more
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tick');
+                      setVisibleLimit(filteredResources.length);
+                    }}
+                    className="pad-btn-xs text-ink-secondary hover:text-ink underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                  >
+                    Show all ({filteredResources.length})
+                  </button>
                 </div>
               )}
             </ErrorBoundary>

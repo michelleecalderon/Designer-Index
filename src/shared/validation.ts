@@ -13,7 +13,7 @@ import { normalizeTags } from './tags.ts';
 
 export const RESOURCE_LIMITS = {
   titleMax: 160,
-  descriptionMax: 500,
+  descriptionMax: 1000,
   urlMax: 2048,
   contentMax: 20_000,
   tagMaxCount: 4,

@@ -1,8 +1,14 @@
 import crypto from 'crypto';
-import { and, eq, gt, lt, lte, sql } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import type { AISearchResult } from '../lib/ai-search.ts';
 import { db } from './index.ts';
 import { aiSearchCache, searchRateLimits } from './schema.ts';
+
+const PRUNE_INTERVAL_MS = 60_000;
+const PRUNE_BATCH_LIMIT = 500;
+
+let lastRateLimitPruneAt = 0;
+let lastCachePruneAt = 0;
 
 function hashIpKey(scope: string, ip: string): string {
   return crypto
@@ -14,7 +20,8 @@ function hashIpKey(scope: string, ip: string): string {
 
 /**
  * Shared PostgreSQL fixed-window rate limiter safe across multiple Cloud Run instances.
- * Atomically resets expired windows or increments active windows in one statement.
+ * Atomically resets expired windows or increments active windows in one statement,
+ * and deterministically prunes stale rows at most once per minute in bounded batches.
  */
 export async function checkAndRecordSearchRateLimit(
   ip: string,
@@ -44,19 +51,25 @@ export async function checkAndRecordSearchRateLimit(
       })
       .returning({ hitCount: searchRateLimits.hitCount });
 
-    // Opportunistically prune stale entries (~2% of calls) so the table stays tiny.
-    if (Math.random() < 0.02) {
-      await db
-        .delete(searchRateLimits)
-        .where(lt(searchRateLimits.updatedAt, sql`now() - interval '10 minutes'`));
+    const now = Date.now();
+    if (now - lastRateLimitPruneAt >= PRUNE_INTERVAL_MS) {
+      lastRateLimitPruneAt = now;
+      await db.execute(sql`
+        DELETE FROM ${searchRateLimits}
+        WHERE ctid IN (
+          SELECT ctid
+          FROM ${searchRateLimits}
+          WHERE ${searchRateLimits.updatedAt} < now() - interval '15 minutes'
+          LIMIT ${PRUNE_BATCH_LIMIT}
+        )
+      `);
     }
 
     const hitCount = result[0]?.hitCount ?? 1;
     return hitCount <= maxHits;
   } catch (error) {
     console.error('Database rate limit check failed:', error);
-    // Fail open only on transient DB errors rather than breaking search, or rethrow.
-    // Returning true here preserves search availability if the rate-limit row lock hiccups.
+    // Preserve availability if a transient rate-limit row lock hiccups.
     return true;
   }
 }
@@ -99,7 +112,8 @@ export async function getCachedPublicSearch(
 }
 
 /**
- * Stores a public AI search response in PostgreSQL with a short TTL.
+ * Stores a public AI search response in PostgreSQL with a short TTL and
+ * deterministically prunes expired entries at most once per minute in bounded batches.
  */
 export async function setCachedPublicSearch(
   rawQuery: string,
@@ -130,11 +144,18 @@ export async function setCachedPublicSearch(
         },
       });
 
-    // Opportunistically clean expired cache rows (~5% of writes).
-    if (Math.random() < 0.05) {
-      await db
-        .delete(aiSearchCache)
-        .where(lte(aiSearchCache.expiresAt, sql`now()`));
+    const now = Date.now();
+    if (now - lastCachePruneAt >= PRUNE_INTERVAL_MS) {
+      lastCachePruneAt = now;
+      await db.execute(sql`
+        DELETE FROM ${aiSearchCache}
+        WHERE ctid IN (
+          SELECT ctid
+          FROM ${aiSearchCache}
+          WHERE ${aiSearchCache.expiresAt} <= now()
+          LIMIT ${PRUNE_BATCH_LIMIT}
+        )
+      `);
     }
   } catch (error) {
     console.error('Database search cache write failed:', error);

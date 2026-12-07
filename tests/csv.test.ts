@@ -130,6 +130,44 @@ describe('CSV backup serialization and parsing', () => {
       [3, 4, 5]
     );
   });
+  it('parses Notion CSV headers, category aliases, Date Added, Use Case Tags, and GitHub repo URLs', () => {
+    const notionCsv = [
+      'Title,Category,Date Added,Description,URL,Use Case Tags',
+      'Ultramock,Design tool,"September 25, 2026","Browser-based WebGL product mockup tool.",https://www.ultramock.io/,"mockup tool, product visuals"',
+      'video-use,Design tool,"October 2, 2026","Open-source video skill.",https://github.com/browser-use/video-use,"agent video generation, ai video editing"',
+      'Top 50 Google Font Pairings,Article,"October 4, 2026","Blog roundup of Google Font pairings.",https://www.pagecloud.com/blog/best-google-fonts-pairings,"font pairing, typography"',
+      'Laws of UX,Reference,"November 5, 2026","UX laws and design principles.",https://lawsofux.com,"UI inspiration"',
+      'Forage,Course,"November 5, 2026","Free virtual job simulations.",https://www.theforage.com,"design course"',
+      'Outreachy,Job board,"November 5, 2026","Internship applicant guide.",https://www.outreachy.org/apply/project-selection/,"freelance job board"',
+      'Built by Designers,Inspiration,"October 4, 2026","Curated designer-built apps.",https://builtbydesigners.com/,"UI inspiration"',
+    ].join('\r\n');
+
+    const parsed = parseCsvImportRows(notionCsv);
+    assert.equal(parsed.totalRows, 7);
+    assert.equal(parsed.errors.length, 0);
+    assert.equal(parsed.validRows.length, 7);
+
+    assert.equal(parsed.validRows[0].payload.category, 'Design Tools');
+    assert.equal(parsed.validRows[0].payload.itemType, 'link');
+    assert.ok(parsed.validRows[0].payload.tags.length > 0);
+    assert.equal(
+      parsed.validRows[0].createdAt?.toISOString().slice(0, 10),
+      '2026-09-25'
+    );
+
+    assert.equal(parsed.validRows[1].payload.itemType, 'repo');
+    assert.equal(
+      parsed.validRows[1].payload.repoUrl,
+      'https://github.com/browser-use/video-use'
+    );
+    assert.equal(parsed.validRows[1].payload.url, null);
+
+    assert.equal(parsed.validRows[2].payload.category, 'Courses & Articles');
+    assert.equal(parsed.validRows[3].payload.category, 'Courses & Articles');
+    assert.equal(parsed.validRows[4].payload.category, 'Courses & Articles');
+    assert.equal(parsed.validRows[5].payload.category, 'Job Resources');
+    assert.equal(parsed.validRows[6].payload.category, 'UI Inspiration');
+  });
 });
 
 describe('CSV backup HTTP endpoints', () => {
@@ -245,7 +283,7 @@ describe('CSV backup HTTP endpoints', () => {
     assert.equal(visitorImport.status, 403);
   });
 
-  it('exports full public + private catalog and upserts + reports errors on import', async () => {
+  it('skips DB and in-file duplicates by default, exports full catalog, and supports duplicateMode update', async () => {
     const exportRes = await fetch(`${baseUrl}/api/resources/export`, {
       headers: { Authorization: 'Bearer admin-token' },
     });
@@ -260,41 +298,98 @@ describe('CSV backup HTTP endpoints', () => {
     assert.ok(csvText.includes('Private Palette Draft'));
     assert.ok(csvText.includes('#F7F4EE'));
 
+    // 1. Default mode ('skip'): skips existing Figma (www + trailing slash variant),
+    //    adds Aceternity UI once, and skips the duplicate Aceternity UI trailing-slash row.
     cacheInvalidations = 0;
-    const importCsv = [
+    const notionCsv = [
+      'Title,Category,Date Added,Description,URL,Use Case Tags',
+      'Figma Tool,Design tool,"October 1, 2026",Should be skipped by URL.,https://www.figma.com/,"ui"',
+      'Aceternity UI,Design tool,"October 4, 2026",Animated React components.,https://ui.aceternity.com,"react"',
+      'Aceternity UI,Design tool,"November 14, 2026",Duplicate row in same CSV.,https://ui.aceternity.com/,"react"',
+      'Broken Row,Design tool,"November 14, 2026",Bad FTP URL.,ftp://bad-url,"ui"',
+    ].join('\r\n');
+
+    const skipRes = await fetch(`${baseUrl}/api/resources/import`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer admin-token',
+      },
+      body: JSON.stringify({ csv: notionCsv }),
+    });
+    assert.equal(skipRes.status, 200);
+    const skipSummary = (await skipRes.json()) as {
+      totalRows: number;
+      created: number;
+      updated: number;
+      duplicatesSkipped: number;
+      skipped: number;
+      duplicateMode: string;
+      errors: Array<{ row: number; error: string }>;
+    };
+
+    assert.equal(skipSummary.duplicateMode, 'skip');
+    assert.equal(skipSummary.totalRows, 4);
+    assert.equal(skipSummary.created, 1);
+    assert.equal(skipSummary.updated, 0);
+    assert.equal(skipSummary.duplicatesSkipped, 2);
+    assert.equal(skipSummary.skipped, 3);
+    assert.equal(skipSummary.errors.length, 1);
+    assert.equal(cacheInvalidations, 1);
+    assert.equal(store.length, 3);
+    assert.equal(store.find((item) => item.id === 1)?.pricing, 'Freemium');
+
+    // 2. Explicit duplicateMode: 'update' updates matched backup rows while adding new entries
+    cacheInvalidations = 0;
+    const updateCsv = [
       'id,itemType,title,description,category,pricing,tags,url,meta,isPublic',
       '1,link,Figma,Updated description for Figma.,Design Tools,Paid,"ui, design, prototype",https://figma.com,,true',
       ',repo,Motion Primitives,Animated React primitives.,UI Inspiration,Free,"animation, react",https://github.com/ibelick/motion-primitives,,true',
       ',link,Broken Row,Missing https.,Design Tools,Free,ui,ftp://bad-url,,true',
     ].join('\r\n');
 
-    const importRes = await fetch(`${baseUrl}/api/resources/import`, {
+    const updateRes = await fetch(`${baseUrl}/api/resources/import`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer admin-token',
       },
-      body: JSON.stringify({ csv: importCsv }),
+      body: JSON.stringify({ csv: updateCsv, duplicateMode: 'update' }),
     });
-    assert.equal(importRes.status, 200);
-    const summary = (await importRes.json()) as {
+    assert.equal(updateRes.status, 200);
+    const updateSummary = (await updateRes.json()) as {
       totalRows: number;
       created: number;
       updated: number;
+      duplicatesSkipped: number;
       skipped: number;
+      duplicateMode: string;
       errors: Array<{ row: number; error: string }>;
     };
 
-    assert.equal(summary.totalRows, 3);
-    assert.equal(summary.updated, 1);
-    assert.equal(summary.created, 1);
-    assert.equal(summary.skipped, 1);
-    assert.equal(summary.errors[0].row, 4);
+    assert.equal(updateSummary.duplicateMode, 'update');
+    assert.equal(updateSummary.totalRows, 3);
+    assert.equal(updateSummary.updated, 1);
+    assert.equal(updateSummary.created, 1);
+    assert.equal(updateSummary.duplicatesSkipped, 0);
+    assert.equal(updateSummary.skipped, 1);
+    assert.equal(updateSummary.errors[0].row, 4);
     assert.equal(cacheInvalidations, 1);
 
     const updatedFigma = store.find((item) => item.id === 1);
     assert.equal(updatedFigma?.pricing, 'Paid');
     assert.equal(updatedFigma?.description, 'Updated description for Figma.');
-    assert.equal(store.length, 3);
+    assert.equal(store.length, 4);
+
+    // 3. Reject invalid duplicateMode cleanly
+    const badModeRes = await fetch(`${baseUrl}/api/resources/import`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer admin-token',
+      },
+      body: JSON.stringify({ csv: updateCsv, duplicateMode: 'overwrite_all' }),
+    });
+    assert.equal(badModeRes.status, 400);
   });
 });

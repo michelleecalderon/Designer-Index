@@ -55,6 +55,22 @@ export const resources = pgTable(
       table.createdAt,
       table.id
     ),
+    index('resources_category_idx').on(
+      table.isPublic,
+      table.category,
+      table.createdAt,
+      table.id
+    ),
+    index('resources_item_type_idx').on(
+      table.isPublic,
+      table.itemType,
+      table.createdAt,
+      table.id
+    ),
+    index('resources_tags_gin_idx').using('gin', table.tags),
+    index('resources_url_idx').on(table.url),
+    index('resources_repo_url_idx').on(table.repoUrl),
+    index('resources_title_idx').on(table.title),
   ]
 );
 

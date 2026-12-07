@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Database,
   Download,
   Eye,
@@ -32,7 +34,10 @@ import {
   type ResourceItemType,
   type ResourcePricing,
 } from '../shared/constants.ts';
-import type { CsvImportRowError } from '../shared/csv.ts';
+import type {
+  CsvDuplicateMode,
+  CsvImportRowError,
+} from '../shared/csv.ts';
 import { SORT_OPTIONS, SORT_OPTION_META, sortResources, type SortOption } from '../shared/sort.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
 import type { ValidatedBulkAction, ValidatedQuickResourcePatch } from '../shared/validation.ts';
@@ -45,6 +50,8 @@ import { AuroraBackground } from './ui/aurora-background.tsx';
 type VisibilityFilter = 'all' | 'public' | 'private';
 type AdminTypeFilter = 'all' | ResourceItemType;
 
+const ADMIN_PAGE_SIZES = [25, 50, 100] as const;
+
 interface AdminDatabaseViewProps {
   resources: ResourceItem[];
   loading: boolean;
@@ -52,12 +59,16 @@ interface AdminDatabaseViewProps {
   actionError: string | null;
   exportingCsv: boolean;
   importingCsv: boolean;
+  duplicateMode: CsvDuplicateMode;
+  onDuplicateModeChange: (mode: CsvDuplicateMode) => void;
   importSummary: {
     fileName: string;
     totalRows: number;
     created: number;
     updated: number;
+    duplicatesSkipped?: number;
     skipped: number;
+    duplicateMode?: CsvDuplicateMode;
     errors: CsvImportRowError[];
   } | null;
   onDismissImportSummary: () => void;
@@ -118,6 +129,8 @@ export function AdminDatabaseView({
   actionError,
   exportingCsv,
   importingCsv,
+  duplicateMode,
+  onDuplicateModeChange,
   importSummary,
   onDismissImportSummary,
   onDismissActionError,
@@ -147,6 +160,8 @@ export function AdminDatabaseView({
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [typeFilter, setTypeFilter] = useState<AdminTypeFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(50);
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -254,19 +269,32 @@ export function AdminDatabaseView({
     return sortResources(matches, sortBy);
   }, [categoryFilter, query, resources, sortBy, typeFilter, visibilityFilter]);
 
-  const allFilteredSelected =
-    filteredRows.length > 0 &&
-    filteredRows.every((row) => selectedIds.has(row.id));
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safePage - 1) * pageSize;
+  const pagedRows = useMemo(
+    () => filteredRows.slice(pageStartIndex, pageStartIndex + pageSize),
+    [filteredRows, pageSize, pageStartIndex]
+  );
 
-  const toggleSelectAllFiltered = () => {
+  // Reset to page 1 when filters, sort, or page size change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query, visibilityFilter, categoryFilter, typeFilter, sortBy, pageSize]);
+
+  const allPagedSelected =
+    pagedRows.length > 0 &&
+    pagedRows.every((row) => selectedIds.has(row.id));
+
+  const toggleSelectAllPaged = () => {
     triggerHaptic('tick');
     setBulkConfirmDelete(false);
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (allFilteredSelected) {
-        for (const row of filteredRows) next.delete(row.id);
+      if (allPagedSelected) {
+        for (const row of pagedRows) next.delete(row.id);
       } else {
-        for (const row of filteredRows) next.add(row.id);
+        for (const row of pagedRows) next.add(row.id);
       }
       return next;
     });
@@ -514,10 +542,13 @@ export function AdminDatabaseView({
             >
               <div className="flex items-center justify-between gap-3">
                 <p className="font-medium text-ink tabular-nums">
-                  CSV backup imported ({importSummary.fileName}):{' '}
+                  CSV imported ({importSummary.fileName}):{' '}
                   {importSummary.created} added · {importSummary.updated} updated
-                  {importSummary.skipped > 0
-                    ? ` · ${importSummary.skipped} skipped`
+                  {(importSummary.duplicatesSkipped ?? 0) > 0
+                    ? ` · ${importSummary.duplicatesSkipped} duplicates skipped`
+                    : ''}
+                  {importSummary.errors.length > 0
+                    ? ` · ${importSummary.errors.length} ${importSummary.errors.length === 1 ? 'error' : 'errors'}`
                     : ''}
                 </p>
                 <button
@@ -541,7 +572,7 @@ export function AdminDatabaseView({
             </div>
           )}
 
-          {/* Unboxed Tabular Summary Strip */}
+          {/* Unboxed Tabular Summary & Duplicate Mode Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-hairline text-xs">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-secondary tabular-nums">
               <span>
@@ -565,9 +596,51 @@ export function AdminDatabaseView({
               </span>
             </div>
 
-            <span className="text-[11.5px] text-ink-muted tabular-nums">
-              Showing {filteredRows.length} of {resources.length}
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div
+                role="group"
+                aria-label="CSV duplicate handling mode"
+                className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-muted"
+              >
+                <span className="whitespace-nowrap">On CSV duplicate:</span>
+                <div className="inline-flex items-center h-7 p-0.5 bg-card border border-hairline rounded-[8px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('detent');
+                      onDuplicateModeChange('skip');
+                    }}
+                    aria-pressed={duplicateMode === 'skip'}
+                    className={`px-2 h-full rounded-[6px] text-[11px] whitespace-nowrap cursor-pointer transition-colors ${
+                      duplicateMode === 'skip'
+                        ? 'bg-raised text-ink font-semibold'
+                        : 'text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    Skip
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('detent');
+                      onDuplicateModeChange('update');
+                    }}
+                    aria-pressed={duplicateMode === 'update'}
+                    className={`px-2 h-full rounded-[6px] text-[11px] whitespace-nowrap cursor-pointer transition-colors ${
+                      duplicateMode === 'update'
+                        ? 'bg-raised text-ink font-semibold'
+                        : 'text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    Update
+                  </button>
+                </div>
+              </div>
+
+              <span className="text-[11.5px] text-ink-muted tabular-nums whitespace-nowrap">
+                Showing {filteredRows.length} of {resources.length}
+              </span>
+            </div>
           </div>
 
           {/* Search & Admin Filter Controls */}
@@ -889,9 +962,9 @@ export function AdminDatabaseView({
                       <th className="w-10 py-2.5 pl-3.5 pr-2">
                         <input
                           type="checkbox"
-                          checked={allFilteredSelected}
-                          onChange={toggleSelectAllFiltered}
-                          aria-label="Select all visible rows"
+                          checked={allPagedSelected}
+                          onChange={toggleSelectAllPaged}
+                          aria-label="Select all rows on this page"
                           className="w-3.5 h-3.5 rounded accent-ink cursor-pointer"
                         />
                       </th>
@@ -908,7 +981,7 @@ export function AdminDatabaseView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline">
-                    {filteredRows.map((item) => {
+                    {pagedRows.map((item) => {
                       const isRowPending = pendingRowIds.has(item.id);
                       const isSelected = selectedIds.has(item.id);
                       const isDeletingConfirm = confirmDeleteId === item.id;
@@ -1162,6 +1235,67 @@ export function AdminDatabaseView({
                     })}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Admin Table Pagination Footer */}
+              <div className="px-3.5 py-2.5 border-t border-hairline bg-raised/25 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+                <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                  <span>
+                    Rows {pageStartIndex + 1}–
+                    {Math.min(pageStartIndex + pagedRows.length, filteredRows.length)}{' '}
+                    of {filteredRows.length}
+                  </span>
+                  <label className="inline-flex items-center gap-1.5">
+                    <span>Per page</span>
+                    <select
+                      aria-label="Rows per page"
+                      value={pageSize}
+                      onChange={(e) => {
+                        triggerHaptic('detent');
+                        setPageSize(Number(e.target.value));
+                      }}
+                      className="h-7 px-2 text-[11.5px] bg-card-solid text-ink border border-hairline rounded-[7px] cursor-pointer"
+                    >
+                      {ADMIN_PAGE_SIZES.map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => {
+                      triggerHaptic('tick');
+                      setCurrentPage((p) => Math.max(1, p - 1));
+                    }}
+                    className="motion-press inline-flex items-center gap-1 h-7 px-2.5 rounded-[7px] border border-hairline bg-card hover:bg-raised text-ink disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Prev</span>
+                  </button>
+
+                  <span className="font-mono text-[11.5px] tabular-nums text-ink px-1 whitespace-nowrap">
+                    Page {safePage} / {totalPages}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => {
+                      triggerHaptic('tick');
+                      setCurrentPage((p) => Math.min(totalPages, p + 1));
+                    }}
+                    className="motion-press inline-flex items-center gap-1 h-7 px-2.5 rounded-[7px] border border-hairline bg-card hover:bg-raised text-ink disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
           )}
