@@ -16,6 +16,7 @@ import {
 import {
   AlertCircle,
   CheckCircle2,
+  Database,
   Download,
   LogOut,
   Plus,
@@ -58,7 +59,12 @@ import {
   parseDirectoryUrlState,
   serializeDirectoryUrlState,
 } from './shared/url-state.ts';
-import { sanitizeResourceMeta } from './shared/validation.ts';
+import {
+  sanitizeResourceMeta,
+  type ValidatedBulkAction,
+  type ValidatedQuickResourcePatch,
+} from './shared/validation.ts';
+import { triggerHaptic } from './utils/haptics.ts';
 import {
   fetchBlobWithTimeout,
   fetchJsonWithTimeout,
@@ -66,6 +72,11 @@ import {
   isAbortError,
 } from './utils/http.ts';
 
+const AdminDatabaseView = lazy(() =>
+  import('./components/AdminDatabaseView.tsx').then((m) => ({
+    default: m.AdminDatabaseView,
+  }))
+);
 const LoginView = lazy(() =>
   import('./components/LoginView.tsx').then((m) => ({ default: m.LoginView }))
 );
@@ -236,6 +247,7 @@ function DirectoryApp() {
       setInspectOrderIds(
         snapshot.includes(item.id) ? [...snapshot] : [item.id]
       );
+      triggerHaptic('open');
       setInspectingItem(item);
       trackResourceUsage(item);
     },
@@ -601,6 +613,7 @@ function DirectoryApp() {
     } else {
       setResources((prev) => [data.item, ...prev]);
     }
+    triggerHaptic('success');
   };
 
   const handleDeleteResource = async (id: number) => {
@@ -621,6 +634,80 @@ function DirectoryApp() {
         err instanceof Error
           ? err.message
           : 'Could not delete that resource. Please try again.'
+      );
+    }
+  };
+
+  const handleQuickUpdateResource = async (
+    id: number,
+    patch: ValidatedQuickResourcePatch & { resetUsage?: boolean }
+  ) => {
+    setActionError(null);
+    try {
+      const data = await executeWithAdminToken((token) =>
+        fetchJsonWithTimeout<{ item: ResourceItem }>(
+          `/api/resources/${id}/quick`,
+          {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(patch),
+            timeoutMs: 10_000,
+          }
+        )
+      );
+      if (data.item) {
+        setResources((prev) =>
+          prev.map((row) => (row.id === id ? data.item : row))
+        );
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Could not update that resource. Please try again.'
+      );
+    }
+  };
+
+  const handleBulkResources = async (action: ValidatedBulkAction) => {
+    setActionError(null);
+    try {
+      const data = await executeWithAdminToken((token) =>
+        fetchJsonWithTimeout<{
+          action: ValidatedBulkAction['action'];
+          affectedCount: number;
+          updatedItems?: ResourceItem[];
+          deletedIds?: number[];
+        }>('/api/resources/bulk', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(action),
+          timeoutMs: 15_000,
+        })
+      );
+
+      if (action.action === 'delete') {
+        const removed = new Set(data.deletedIds ?? action.ids);
+        setResources((prev) => prev.filter((row) => !removed.has(row.id)));
+      } else if (Array.isArray(data.updatedItems) && data.updatedItems.length > 0) {
+        const updatedById = new Map(
+          data.updatedItems.map((item) => [item.id, item])
+        );
+        setResources((prev) =>
+          prev.map((row) => updatedById.get(row.id) ?? row)
+        );
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Could not apply bulk changes. Please try again.'
       );
     }
   };
@@ -668,6 +755,7 @@ function DirectoryApp() {
       link.click();
       document.body.removeChild(link);
       window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+      triggerHaptic('success');
     } catch (err) {
       setActionError(
         err instanceof Error
@@ -731,6 +819,11 @@ function DirectoryApp() {
         skipped: result.skipped,
         errors: Array.isArray(result.errors) ? result.errors : [],
       });
+      triggerHaptic(
+        Array.isArray(result.errors) && result.errors.length > 0
+          ? 'warning'
+          : 'success'
+      );
     } catch (err) {
       setActionError(
         err instanceof Error
@@ -888,6 +981,7 @@ function DirectoryApp() {
       if (inspectIndex < 0) return;
       const target = inspectList[inspectIndex + delta];
       if (!target) return;
+      triggerHaptic('step');
       setInspectingItem(target);
       trackResourceUsage(target);
     },
@@ -904,6 +998,7 @@ function DirectoryApp() {
     aiMatchedIds !== null;
 
   const resetFilters = () => {
+    triggerHaptic('tick');
     searchAbortRef.current?.abort();
     setSearchQuery('');
     setTypeFilter('all');
@@ -931,42 +1026,96 @@ function DirectoryApp() {
   }
 
   return (
-    <AuroraBackground>
-      <div className="archive-shell pb-16">
-        {/* 1. Compact Masthead */}
-        <header className="py-4 border-b border-hairline flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-          <a
-            href="/"
-            onClick={(e) => {
-              e.preventDefault();
-              resetFilters();
-              navigate('/');
-            }}
-            className="font-display text-lg sm:text-xl font-semibold tracking-tight text-ink whitespace-nowrap shrink-0 rounded-[2px]"
+    <>
+      {pathname === '/admin' ? (
+        <ErrorBoundary onReset={() => navigate('/')}>
+          <Suspense
+            fallback={
+              <div className="min-h-screen bg-canvas flex items-center justify-center text-xs text-ink-muted">
+                Loading database console…
+              </div>
+            }
           >
-            Curated Index
-          </a>
+            <AdminDatabaseView
+              resources={resources}
+              loading={loading}
+              loadError={loadError}
+              actionError={actionError}
+              exportingCsv={exportingCsv}
+              importingCsv={importingCsv}
+              importSummary={importSummary}
+              onDismissImportSummary={() => setImportSummary(null)}
+              onDismissActionError={() => setActionError(null)}
+              onRetryLoad={() => void fetchResources(isAdmin)}
+              onNavigateHome={() => navigate('/')}
+              onAddResource={() => {
+                setEditingItem(null);
+                setModalOpen(true);
+              }}
+              onEditResource={(target) => {
+                setEditingItem(target);
+                setModalOpen(true);
+              }}
+              onInspectResource={(target, triggerEl) => {
+                inspectTriggerRef.current =
+                  triggerEl ?? (document.activeElement as HTMLElement | null);
+                setInspectOrderIds(resources.map((row) => row.id));
+                triggerHaptic('open');
+                setInspectingItem(target);
+              }}
+              onQuickUpdate={handleQuickUpdateResource}
+              onDeleteResource={handleDeleteResource}
+              onBulkAction={handleBulkResources}
+              onDownloadCsv={handleDownloadCsv}
+              onImportCsvFile={handleImportCsvFile}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      ) : (
+        <AuroraBackground>
+          <div className="archive-shell pb-16">
+            {/* 1. Compact Masthead */}
+            <header className="py-4 border-b border-hairline flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  resetFilters();
+                  navigate('/');
+                }}
+                className="font-display text-lg sm:text-xl font-semibold tracking-tight text-ink whitespace-nowrap shrink-0 rounded-[2px]"
+              >
+                Curated Index
+              </a>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
-            <span className="text-xs tabular-nums text-ink-muted whitespace-nowrap mr-1">
-              {loading
-                ? 'Loading…'
-                : `${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}`}
-            </span>
+              <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
+                <span className="text-xs tabular-nums text-ink-muted whitespace-nowrap mr-1">
+                  {loading
+                    ? 'Loading…'
+                    : `${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}`}
+                </span>
 
-            {isAdmin && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingItem(null);
-                    setModalOpen(true);
-                  }}
-                  className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium bg-ink text-card-solid rounded-[10px] hover:bg-ink-secondary whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Add Resource</span>
-                </button>
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/admin')}
+                      className="motion-press glass-control pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-ink border border-hairline bg-card hover:bg-raised/60 rounded-[10px] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Database</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingItem(null);
+                        setModalOpen(true);
+                      }}
+                      className="motion-press pad-btn-sm inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium bg-ink text-card-solid rounded-[10px] hover:bg-ink-secondary whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add Resource</span>
+                    </button>
                 <button
                   type="button"
                   onClick={() => void handleDownloadCsv()}
@@ -1384,6 +1533,8 @@ function DirectoryApp() {
           )}
         </main>
       </div>
+    </AuroraBackground>
+      )}
 
       {/* 6. Detail Overlay & Add/Edit Dialog */}
       {activeInspectingItem && (
@@ -1443,7 +1594,7 @@ function DirectoryApp() {
           </Suspense>
         </ErrorBoundary>
       )}
-    </AuroraBackground>
+    </>
   );
 }
 

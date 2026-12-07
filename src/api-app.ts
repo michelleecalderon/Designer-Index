@@ -7,6 +7,7 @@ import express, {
 } from 'express';
 import { checkDatabaseHealth } from './db/index.ts';
 import {
+  bulkOperateResources,
   createResource,
   deleteResource,
   getAISearchCandidates,
@@ -48,7 +49,12 @@ import {
   type CsvImportRowError,
   type CsvResourceRecord,
 } from './shared/csv.ts';
-import { validateResourcePayload } from './shared/validation.ts';
+import {
+  validateBulkResourceAction,
+  validateQuickResourcePatch,
+  validateResourcePayload,
+  type ValidatedBulkAction,
+} from './shared/validation.ts';
 
 export const SEARCH_RATE_LIMIT_MAX = 12;
 export const SEARCH_RATE_WINDOW_MS = 60_000;
@@ -88,6 +94,11 @@ export interface ApiAppDeps {
     input: Partial<ResourceWriteInput>
   ) => Promise<unknown | null>;
   deleteResource: (id: number) => Promise<{ id: number } | null>;
+  bulkOperateResources: (action: ValidatedBulkAction) => Promise<{
+    affectedCount: number;
+    updatedItems?: unknown[];
+    deletedIds?: number[];
+  }>;
   incrementResourceUsage: (
     id: number,
     includePrivate: boolean
@@ -134,6 +145,7 @@ const DEFAULT_DEPS: ApiAppDeps = {
   createResource,
   updateResource,
   deleteResource,
+  bulkOperateResources,
   incrementResourceUsage,
   getOrCreateUser,
   getExistingTagVocabulary,
@@ -457,6 +469,63 @@ export function createApiApp(overrides: Partial<ApiAppDeps> = {}): Express {
     } catch (error) {
       console.error('Failed to update resource:', error);
       res.status(500).json({ error: 'Unable to update resource right now.' });
+    }
+  });
+
+  // Admin-only partial quick-edit endpoint for inline /admin table actions.
+  app.patch(
+    '/api/resources/:id/quick',
+    requireAdmin,
+    async (req: AuthRequest, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid resource ID.' });
+      }
+
+      const parsed = validateQuickResourcePatch(req.body);
+      if (parsed.ok === false) {
+        return res.status(400).json({ error: parsed.error });
+      }
+
+      try {
+        const updated = await deps.updateResource(id, parsed.data);
+        if (!updated) {
+          return res.status(404).json({ error: 'Resource not found.' });
+        }
+        await deps.invalidatePublicSearchCache();
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ item: updated });
+      } catch (error) {
+        console.error('Failed to quick-update resource:', error);
+        res
+          .status(500)
+          .json({ error: 'Unable to update resource field right now.' });
+      }
+    }
+  );
+
+  // Admin-only bulk database endpoint (visibility toggle, category move, pricing, usage reset, delete).
+  app.post('/api/resources/bulk', requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = validateBulkResourceAction(req.body);
+    if (parsed.ok === false) {
+      return res.status(400).json({ error: parsed.error });
+    }
+
+    try {
+      const result = await deps.bulkOperateResources(parsed.data);
+      await deps.invalidatePublicSearchCache();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        action: parsed.data.action,
+        affectedCount: result.affectedCount,
+        updatedItems: result.updatedItems ?? [],
+        deletedIds: result.deletedIds ?? [],
+      });
+    } catch (error) {
+      console.error('Failed bulk resource operation:', error);
+      res
+        .status(500)
+        .json({ error: 'Unable to apply bulk changes right now.' });
     }
   });
 

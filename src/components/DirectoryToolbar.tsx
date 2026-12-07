@@ -27,6 +27,7 @@ import {
   type SortOption,
 } from '../shared/sort.ts';
 import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
+import { triggerHaptic } from '../utils/haptics.ts';
 import { StyledSelect, type StyledSelectOption } from './StyledSelect.tsx';
 import {
   LiquidGlassSegmented,
@@ -171,6 +172,7 @@ export function DirectoryToolbar({
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (hasQuery && !aiSearching) {
+      triggerHaptic('detent');
       onTriggerAISearch();
     }
   };
@@ -227,7 +229,10 @@ export function DirectoryToolbar({
           {hasQuery ? (
             <button
               type="button"
-              onClick={() => onSearchChange('')}
+              onClick={() => {
+                triggerHaptic('tick');
+                onSearchChange('');
+              }}
               aria-label="Clear search"
               className="motion-press pad-icon mr-1 inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-ink/[0.08] rounded-[7px] shrink-0 cursor-pointer"
             >
@@ -275,26 +280,26 @@ export function DirectoryToolbar({
         </button>
       </form>
 
-      {/* Streamlined Single-Row Filter & View Bar */}
+      {/* Streamlined Filter & View Bar (2-row breathable on mobile, single-row on tablet/desktop) */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-0.5 text-xs">
-        <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
-          <div className="min-w-0 flex-1 sm:flex-none sm:w-[178px] md:w-[192px]">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:flex sm:items-center gap-2 min-w-0 w-full sm:w-auto">
+          <div className="col-span-2 sm:col-span-1 min-w-0 sm:w-[192px]">
             <StyledSelect
               id="directory-category-select"
               ariaLabel="Filter by category"
               value={selectedCategory}
               onChange={onCategoryChange}
               options={categoryOptions}
-              triggerClassName={`glass-control h-9 px-2.5 sm:px-3 border rounded-[10px] text-xs transition-colors ${
+              triggerClassName={`glass-control h-11 sm:h-9 px-3 border rounded-[10px] text-xs transition-colors ${
                 activeCategoryAccent
                   ? activeCategoryAccent.mobileSelect
                   : 'bg-card border-hairline text-ink hover:border-hairline-strong'
               }`}
-              menuClassName="sm:min-w-[232px]"
+              menuClassName="w-full sm:w-auto sm:min-w-[244px]"
             />
           </div>
 
-          <div className="min-w-0 flex-1 sm:flex-none sm:w-[152px] md:w-[168px]">
+          <div className="min-w-0 sm:w-[168px]">
             <StyledSelect
               id="directory-sort-select"
               ariaLabel="Sort resources"
@@ -308,12 +313,12 @@ export function DirectoryToolbar({
                   aria-hidden="true"
                 />
               }
-              triggerClassName={`glass-control h-9 px-2.5 sm:px-3 border rounded-[10px] text-xs transition-colors ${
+              triggerClassName={`glass-control h-11 sm:h-9 px-3 border rounded-[10px] text-xs transition-colors ${
                 sortBy !== 'newest'
                   ? 'bg-card border-ink/25 text-ink font-medium'
                   : 'bg-card border-hairline text-ink hover:border-hairline-strong'
               }`}
-              menuClassName="sm:min-w-[216px]"
+              menuClassName="min-w-[232px] sm:min-w-[224px]"
             />
           </div>
 
@@ -329,8 +334,13 @@ export function DirectoryToolbar({
               aria-haspopup="dialog"
               aria-expanded={filtersOpen}
               aria-controls={filtersPopoverId}
-              onClick={() => setFiltersOpen((prev) => !prev)}
-              className={`motion-press glass-control h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 border rounded-[10px] text-xs whitespace-nowrap cursor-pointer transition-colors ${
+              onClick={() => {
+                setFiltersOpen((prev) => {
+                  triggerHaptic(prev ? 'tick' : 'detent');
+                  return !prev;
+                });
+              }}
+              className={`motion-press glass-control h-11 sm:h-9 px-3 inline-flex items-center gap-1.5 border rounded-[10px] text-xs whitespace-nowrap cursor-pointer transition-colors ${
                 activeFiltersCount > 0 || filtersOpen
                   ? 'bg-card border-ink/25 text-ink font-medium'
                   : 'bg-card border-hairline text-ink hover:border-hairline-strong'
@@ -362,7 +372,7 @@ export function DirectoryToolbar({
                 id={filtersPopoverId}
                 role="dialog"
                 aria-label="Filter by type and pricing"
-                className="animate-dropdown-in glass-popover absolute right-0 sm:left-0 sm:right-auto mt-1.5 z-50 w-[min(308px,calc(100vw-3rem))] bg-card-solid/95 border border-hairline rounded-[16px] p-3.5 space-y-3.5"
+                className="animate-dropdown-in glass-popover absolute right-0 sm:left-0 sm:right-auto mt-1.5 z-50 w-[min(308px,calc(100vw-2rem))] bg-card-solid/95 border border-hairline rounded-[16px] p-3.5 space-y-3.5"
               >
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-hairline">
                   <span className="text-xs font-semibold text-ink">
@@ -372,6 +382,7 @@ export function DirectoryToolbar({
                     <button
                       type="button"
                       onClick={() => {
+                        triggerHaptic('tick');
                         onTypeChange('all');
                         onPricingChange('All');
                       }}
@@ -398,7 +409,10 @@ export function DirectoryToolbar({
                         <button
                           key={tab.id}
                           type="button"
-                          onClick={() => onTypeChange(tab.id)}
+                          onClick={() => {
+                            triggerHaptic('tick');
+                            onTypeChange(tab.id);
+                          }}
                           aria-pressed={active}
                           className={`motion-press px-2.5 py-1.5 inline-flex items-center justify-between gap-2 text-xs rounded-[8px] cursor-pointer transition-colors ${
                             active
@@ -445,7 +459,10 @@ export function DirectoryToolbar({
                           key={option}
                           type="button"
                           disabled={pricingDisabled}
-                          onClick={() => onPricingChange(option)}
+                          onClick={() => {
+                            triggerHaptic('tick');
+                            onPricingChange(option);
+                          }}
                           aria-pressed={active}
                           className={`motion-press px-2.5 py-1.5 text-left text-xs rounded-[8px] cursor-pointer transition-colors ${
                             active

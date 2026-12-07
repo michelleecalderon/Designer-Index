@@ -153,7 +153,16 @@ describe('Admin authorization HTTP routes', () => {
       },
       getOrCreateUser: async (uid, email) => ({ id: 1, uid, email }),
       createResource: async (input) => ({ id: 99, ...input }),
+      updateResource: async (id, input) => ({ id, ...input }),
       deleteResource: async (id) => ({ id }),
+      bulkOperateResources: async (action) => ({
+        affectedCount: action.ids.length,
+        updatedItems:
+          action.action === 'delete'
+            ? []
+            : action.ids.map((id) => ({ id, category: 'Design Tools' })),
+        deletedIds: action.action === 'delete' ? action.ids : [],
+      }),
       invalidatePublicSearchCache: async () => {},
       getPublicResources: async () => [],
       getAllResourcesForAdmin: async () => [],
@@ -250,6 +259,49 @@ describe('Admin authorization HTTP routes', () => {
       assert.equal(sessionBody.isAdmin, true);
       assert.equal(sessionBody.adminConfigured, true);
       assert.equal(sessionBody.uid, 'uid-curator');
+
+      const quickDeniedRes = await fetch(`${baseUrl}/api/resources/1/quick`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer visitor-token',
+        },
+        body: JSON.stringify({ isPublic: false }),
+      });
+      assert.equal(quickDeniedRes.status, 403);
+
+      const quickAllowedRes = await fetch(`${baseUrl}/api/resources/1/quick`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer admin-token',
+        },
+        body: JSON.stringify({ isPublic: false }),
+      });
+      assert.equal(quickAllowedRes.status, 200);
+
+      const bulkAnonRes = await fetch(`${baseUrl}/api/resources/bulk`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', ids: [1, 2] }),
+      });
+      assert.equal(bulkAnonRes.status, 401);
+
+      const bulkAllowedRes = await fetch(`${baseUrl}/api/resources/bulk`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer admin-token',
+        },
+        body: JSON.stringify({ action: 'delete', ids: [1, 2] }),
+      });
+      assert.equal(bulkAllowedRes.status, 200);
+      const bulkBody = (await bulkAllowedRes.json()) as {
+        affectedCount: number;
+        deletedIds: number[];
+      };
+      assert.equal(bulkBody.affectedCount, 2);
+      assert.deepEqual(bulkBody.deletedIds, [1, 2]);
     });
   });
 

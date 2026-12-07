@@ -9,6 +9,7 @@ import {
 import { ArrowUpRight, ChevronLeft, ChevronRight, Flame } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
+import { triggerHaptic } from '../utils/haptics.ts';
 import { getSafeHref } from '../utils/url.ts';
 
 export const MOST_USED_MAX_ITEMS = 8;
@@ -21,11 +22,17 @@ interface MostUsedCarouselProps {
   onTrackVisit?: (item: ResourceItem) => void;
 }
 
+interface CarouselSlotMatch {
+  setIndex: number;
+  cardIndex: number;
+  slotKey: string;
+}
+
 /**
  * Horizontal snap carousel above the search bar showing up to 8 most-used resources.
  * When cards overflow the viewport, it forms a seamless 3-set infinite ring so
  * scrolling or stepping past the 8th item glides smoothly into the 1st item (and vice versa),
- * while clone sets remain hidden from keyboard tab order and assistive technologies.
+ * while firing crisp roulette haptic ticks and subtle micro-pulses at card snap boundaries.
  */
 export function MostUsedCarousel({
   items,
@@ -42,11 +49,57 @@ export function MostUsedCarousel({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const settleTimerRef = useRef<number | null>(null);
   const programScrollTimerRef = useRef<number | null>(null);
+  const snapPulseTimerRef = useRef<number | null>(null);
   const isNormalizingRef = useRef(false);
   const isProgrammaticScrollRef = useRef(false);
   const prevShouldLoopRef = useRef(false);
+  const lastCardIndexRef = useRef<number | null>(null);
+  const lastScrollGestureAtRef = useRef<number>(0);
 
   const [shouldLoop, setShouldLoop] = useState(false);
+  const [pulsingSlotKey, setPulsingSlotKey] = useState<string | null>(null);
+
+  const findLeadingCardSlot = useCallback(
+    (el: HTMLDivElement): CarouselSlotMatch | null => {
+      const cards = el.querySelectorAll<HTMLElement>(
+        '[data-carousel-set][data-card-index]'
+      );
+      if (cards.length === 0) return null;
+
+      const currentLeft = el.scrollLeft;
+      let bestCard: HTMLElement | null = null;
+      let bestDistance = Number.POSITIVE_INFINITY;
+
+      for (let i = 0; i < cards.length; i++) {
+        const card = cards[i];
+        const distance = Math.abs(card.offsetLeft - currentLeft);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestCard = card;
+        }
+      }
+
+      if (!bestCard) return null;
+      const setIndex = Number(bestCard.dataset.carouselSet ?? '1');
+      const cardIndex = Number(bestCard.dataset.cardIndex ?? '0');
+      return {
+        setIndex,
+        cardIndex,
+        slotKey: `${setIndex}-${cardIndex}`,
+      };
+    },
+    []
+  );
+
+  const triggerSnapPulse = useCallback((slotKey: string) => {
+    setPulsingSlotKey(slotKey);
+    if (snapPulseTimerRef.current !== null) {
+      window.clearTimeout(snapPulseTimerRef.current);
+    }
+    snapPulseTimerRef.current = window.setTimeout(() => {
+      setPulsingSlotKey((prev) => (prev === slotKey ? null : prev));
+    }, 160);
+  }, []);
 
   const getSegmentWidth = useCallback((el: HTMLDivElement): number => {
     const firstSetCard = el.querySelector<HTMLElement>(
@@ -91,12 +144,16 @@ export function MostUsedCarousel({
       if (target !== null) {
         isNormalizingRef.current = true;
         el.scrollTo({ left: target, behavior: 'auto' });
+        const slot = findLeadingCardSlot(el);
+        if (slot) {
+          lastCardIndexRef.current = slot.cardIndex;
+        }
         window.requestAnimationFrame(() => {
           isNormalizingRef.current = false;
         });
       }
     },
-    [getSegmentWidth, shouldLoop]
+    [findLeadingCardSlot, getSegmentWidth, shouldLoop]
   );
 
   // Measure whether the bounded items overflow the container width to enable infinite ring looping.
@@ -147,13 +204,18 @@ export function MostUsedCarousel({
       if (segmentWidth > 0) {
         isNormalizingRef.current = true;
         el.scrollTo({ left: segmentWidth, behavior: 'auto' });
+        const slot = findLeadingCardSlot(el);
+        lastCardIndexRef.current = slot?.cardIndex ?? 0;
         window.requestAnimationFrame(() => {
           isNormalizingRef.current = false;
         });
       }
+    } else if (lastCardIndexRef.current === null && boundedItems.length > 0) {
+      const slot = findLeadingCardSlot(el);
+      lastCardIndexRef.current = slot?.cardIndex ?? 0;
     }
     prevShouldLoopRef.current = shouldLoop;
-  }, [shouldLoop, boundedItems, getSegmentWidth]);
+  }, [shouldLoop, boundedItems, findLeadingCardSlot, getSegmentWidth]);
 
   useEffect(() => {
     return () => {
@@ -163,12 +225,43 @@ export function MostUsedCarousel({
       if (programScrollTimerRef.current !== null) {
         window.clearTimeout(programScrollTimerRef.current);
       }
+      if (snapPulseTimerRef.current !== null) {
+        window.clearTimeout(snapPulseTimerRef.current);
+      }
     };
+  }, []);
+
+  const markScrollGesture = useCallback(() => {
+    lastScrollGestureAtRef.current =
+      typeof performance !== 'undefined' && typeof performance.now === 'function'
+        ? performance.now()
+        : Date.now();
   }, []);
 
   const handleScroll = useCallback(() => {
     const el = trackRef.current;
-    if (!el || !shouldLoop || isNormalizingRef.current) return;
+    if (!el || isNormalizingRef.current) return;
+
+    const nowMs =
+      typeof performance !== 'undefined' && typeof performance.now === 'function'
+        ? performance.now()
+        : Date.now();
+    const isActiveUserScroll =
+      isProgrammaticScrollRef.current ||
+      nowMs - lastScrollGestureAtRef.current <= 1400;
+
+    const slot = findLeadingCardSlot(el);
+    if (slot) {
+      if (lastCardIndexRef.current === null || !isActiveUserScroll) {
+        lastCardIndexRef.current = slot.cardIndex;
+      } else if (slot.cardIndex !== lastCardIndexRef.current) {
+        lastCardIndexRef.current = slot.cardIndex;
+        triggerHaptic('tick');
+        triggerSnapPulse(slot.slotKey);
+      }
+    }
+
+    if (!shouldLoop) return;
 
     if (settleTimerRef.current !== null) {
       window.clearTimeout(settleTimerRef.current);
@@ -182,7 +275,7 @@ export function MostUsedCarousel({
         normalizeLoopOffset(trackRef.current);
       }
     }, delay);
-  }, [normalizeLoopOffset, shouldLoop]);
+  }, [findLeadingCardSlot, normalizeLoopOffset, shouldLoop, triggerSnapPulse]);
 
   const scrollByStep = (direction: -1 | 1) => {
     const el = trackRef.current;
@@ -190,6 +283,8 @@ export function MostUsedCarousel({
 
     const segmentWidth = getSegmentWidth(el);
     if (segmentWidth <= 0) return;
+
+    triggerHaptic('tick');
 
     const step = Math.min(
       Math.max(240, Math.round(el.clientWidth * 0.78)),
@@ -200,6 +295,8 @@ export function MostUsedCarousel({
     if (direction < 0 && el.scrollLeft - step < 8) {
       isNormalizingRef.current = true;
       el.scrollTo({ left: el.scrollLeft + segmentWidth, behavior: 'auto' });
+      const slot = findLeadingCardSlot(el);
+      if (slot) lastCardIndexRef.current = slot.cardIndex;
       isNormalizingRef.current = false;
     } else if (
       direction > 0 &&
@@ -207,6 +304,8 @@ export function MostUsedCarousel({
     ) {
       isNormalizingRef.current = true;
       el.scrollTo({ left: el.scrollLeft - segmentWidth, behavior: 'auto' });
+      const slot = findLeadingCardSlot(el);
+      if (slot) lastCardIndexRef.current = slot.cardIndex;
       isNormalizingRef.current = false;
     }
 
@@ -301,6 +400,9 @@ export function MostUsedCarousel({
         <div
           ref={trackRef}
           onScroll={handleScroll}
+          onWheel={markScrollGesture}
+          onTouchMove={markScrollGesture}
+          onKeyDown={markScrollGesture}
           style={
             edgeMask
               ? { maskImage: edgeMask, WebkitMaskImage: edgeMask }
@@ -311,6 +413,8 @@ export function MostUsedCarousel({
           {setsToRender.map((setIndex) => {
             const isClone = setIndex !== 1;
             return boundedItems.map((item, cardIndex) => {
+              const slotKey = `${setIndex}-${cardIndex}`;
+              const isSnapPulsing = pulsingSlotKey === slotKey;
               const safeHref = getSafeHref(item.url);
               const safeRepoHref = getSafeHref(item.repoUrl);
               const primaryHref =
@@ -326,8 +430,9 @@ export function MostUsedCarousel({
                   key={`${setIndex}-${item.id}`}
                   data-carousel-set={setIndex}
                   data-card-index={cardIndex}
+                  data-snap-pulse={isSnapPulsing ? 'true' : undefined}
                   aria-hidden={isClone ? 'true' : undefined}
-                  className={`motion-card glass-surface glass-surface-hover group relative shrink-0 snap-start w-[78%] min-[480px]:w-[248px] sm:w-[258px] lg:w-[268px] bg-card border rounded-[18px] p-3.5 ${
+                  className={`haptic-roulette-card motion-card glass-surface glass-surface-hover group relative shrink-0 snap-start w-[78%] min-[480px]:w-[248px] sm:w-[258px] lg:w-[268px] bg-card border rounded-[18px] p-3.5 ${
                     isHighlighted
                       ? categoryAccent.cardSurface
                       : 'border-hairline hover:border-hairline-strong'

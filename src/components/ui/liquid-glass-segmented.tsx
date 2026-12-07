@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { cn } from '../../lib/utils.ts';
+import { triggerHaptic } from '../../utils/haptics.ts';
 
 export interface LiquidGlassOption<T extends string> {
   value: T;
@@ -105,6 +106,7 @@ export function LiquidGlassSegmented<T extends string>({
       if (!didDragRef.current) return;
       const hovered = resolveOptionAtClientX(moveEvent.clientX);
       if (hovered && hovered !== latestValueRef.current) {
+        triggerHaptic('detent');
         onChange(hovered);
       }
     };
@@ -134,6 +136,7 @@ export function LiquidGlassSegmented<T extends string>({
     if (didDragRef.current) return;
     clearPulseTimer();
     setIsPressing(true);
+    triggerHaptic(nextValue !== latestValueRef.current ? 'detent' : 'tick');
     onChange(nextValue);
     pressPulseTimerRef.current = window.setTimeout(() => {
       setIsPressing(false);

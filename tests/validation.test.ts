@@ -5,6 +5,8 @@ import {
   normalizeHexColors,
   sanitizeFontFamily,
   sanitizeResourceMeta,
+  validateBulkResourceAction,
+  validateQuickResourcePatch,
   validateResourcePayload,
 } from '../src/shared/validation.ts';
 
@@ -247,5 +249,58 @@ describe('Payload validation and normalization', () => {
       bodyFont: 'source-sans-3',
       aesthetic: 'Geometric Swiss',
     });
+  });
+
+  it('validates quick inline resource patches and bulk actions cleanly', () => {
+    const validQuick = validateQuickResourcePatch({
+      isPublic: false,
+      category: 'Fonts',
+      pricing: 'Freemium',
+      resetUsage: true,
+    });
+    assert.equal(validQuick.ok, true);
+    if (validQuick.ok) {
+      assert.deepEqual(validQuick.data, {
+        isPublic: false,
+        category: 'Fonts',
+        pricing: 'Freemium',
+        usageCount: 0,
+        lastUsedAt: null,
+      });
+    }
+
+    assert.equal(validateQuickResourcePatch({}).ok, false);
+    assert.equal(
+      validateQuickResourcePatch({ category: 'Invalid Category' }).ok,
+      false
+    );
+    assert.equal(validateQuickResourcePatch({ isPublic: 'yes' }).ok, false);
+
+    const validBulk = validateBulkResourceAction({
+      action: 'set_category',
+      ids: [1, 2, 2, 3],
+      category: 'Design Tools',
+    });
+    assert.equal(validBulk.ok, true);
+    if (validBulk.ok) {
+      assert.deepEqual(validBulk.data, {
+        action: 'set_category',
+        ids: [1, 2, 3],
+        category: 'Design Tools',
+      });
+    }
+
+    assert.equal(
+      validateBulkResourceAction({ action: 'delete', ids: [] }).ok,
+      false
+    );
+    assert.equal(
+      validateBulkResourceAction({ action: 'delete', ids: [-1] }).ok,
+      false
+    );
+    assert.equal(
+      validateBulkResourceAction({ action: 'drop_table', ids: [1] }).ok,
+      false
+    );
   });
 });

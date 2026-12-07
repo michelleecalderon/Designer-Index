@@ -393,3 +393,168 @@ export function validateResourcePayload(
     },
   };
 }
+
+export interface ValidatedQuickResourcePatch {
+  isPublic?: boolean;
+  category?: ResourceCategory;
+  pricing?: ResourcePricing;
+  usageCount?: number;
+  lastUsedAt?: null;
+}
+
+export type ValidatedBulkAction =
+  | { action: 'set_visibility'; ids: number[]; isPublic: boolean }
+  | { action: 'set_category'; ids: number[]; category: ResourceCategory }
+  | { action: 'set_pricing'; ids: number[]; pricing: ResourcePricing }
+  | { action: 'reset_usage'; ids: number[] }
+  | { action: 'delete'; ids: number[] };
+
+export const BULK_ACTION_MAX_IDS = 200;
+
+/**
+ * Validates partial inline edits from the /admin database console against strict allowlists.
+ */
+export function validateQuickResourcePatch(
+  raw: unknown
+): { ok: true; data: ValidatedQuickResourcePatch } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Invalid quick-edit request body.' };
+  }
+
+  const body = raw as Record<string, unknown>;
+  const patch: ValidatedQuickResourcePatch = {};
+  let hasField = false;
+
+  if ('isPublic' in body) {
+    if (typeof body.isPublic !== 'boolean') {
+      return { ok: false, error: 'Visibility must be true or false.' };
+    }
+    patch.isPublic = body.isPublic;
+    hasField = true;
+  }
+
+  if ('category' in body) {
+    if (
+      typeof body.category !== 'string' ||
+      !(CATEGORIES as readonly string[]).includes(body.category)
+    ) {
+      return { ok: false, error: 'Please select a valid category.' };
+    }
+    patch.category = body.category as ResourceCategory;
+    hasField = true;
+  }
+
+  if ('pricing' in body) {
+    if (
+      typeof body.pricing !== 'string' ||
+      !(PRICING_OPTIONS as readonly string[]).includes(body.pricing)
+    ) {
+      return { ok: false, error: 'Please select a valid pricing tier.' };
+    }
+    patch.pricing = body.pricing as ResourcePricing;
+    hasField = true;
+  }
+
+  if (body.resetUsage === true) {
+    patch.usageCount = 0;
+    patch.lastUsedAt = null;
+    hasField = true;
+  }
+
+  if (!hasField) {
+    return { ok: false, error: 'No valid update fields provided.' };
+  }
+
+  return { ok: true, data: patch };
+}
+
+/**
+ * Validates admin bulk database operations (visibility toggle, category move, pricing update, usage reset, delete).
+ */
+export function validateBulkResourceAction(
+  raw: unknown
+): { ok: true; data: ValidatedBulkAction } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Invalid bulk request body.' };
+  }
+
+  const body = raw as Record<string, unknown>;
+  if (!Array.isArray(body.ids) || body.ids.length === 0) {
+    return { ok: false, error: 'Select at least one resource.' };
+  }
+
+  const allValidIds = body.ids.every(
+    (id): id is number =>
+      typeof id === 'number' && Number.isInteger(id) && id > 0
+  );
+  if (!allValidIds) {
+    return { ok: false, error: 'All selected resource IDs must be positive integers.' };
+  }
+
+  const uniqueIds = Array.from(new Set(body.ids));
+
+  if (uniqueIds.length > BULK_ACTION_MAX_IDS) {
+    return {
+      ok: false,
+      error: `Bulk actions are limited to ${BULK_ACTION_MAX_IDS} resources at a time.`,
+    };
+  }
+
+  switch (body.action) {
+    case 'set_visibility': {
+      if (typeof body.isPublic !== 'boolean') {
+        return { ok: false, error: 'Visibility must be true or false.' };
+      }
+      return {
+        ok: true,
+        data: { action: 'set_visibility', ids: uniqueIds, isPublic: body.isPublic },
+      };
+    }
+    case 'set_category': {
+      if (
+        typeof body.category !== 'string' ||
+        !(CATEGORIES as readonly string[]).includes(body.category)
+      ) {
+        return { ok: false, error: 'Please select a valid category.' };
+      }
+      return {
+        ok: true,
+        data: {
+          action: 'set_category',
+          ids: uniqueIds,
+          category: body.category as ResourceCategory,
+        },
+      };
+    }
+    case 'set_pricing': {
+      if (
+        typeof body.pricing !== 'string' ||
+        !(PRICING_OPTIONS as readonly string[]).includes(body.pricing)
+      ) {
+        return { ok: false, error: 'Please select a valid pricing tier.' };
+      }
+      return {
+        ok: true,
+        data: {
+          action: 'set_pricing',
+          ids: uniqueIds,
+          pricing: body.pricing as ResourcePricing,
+        },
+      };
+    }
+    case 'reset_usage': {
+      return {
+        ok: true,
+        data: { action: 'reset_usage', ids: uniqueIds },
+      };
+    }
+    case 'delete': {
+      return {
+        ok: true,
+        data: { action: 'delete', ids: uniqueIds },
+      };
+    }
+    default:
+      return { ok: false, error: 'Unsupported bulk action.' };
+  }
+}

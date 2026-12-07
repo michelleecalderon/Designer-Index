@@ -430,6 +430,60 @@
   animation: popover-reveal 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes haptic-snap-pulse {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(0.986);
+  }
+  72% {
+    transform: scale(1.012);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes haptic-modal-step {
+  0% {
+    opacity: 0.94;
+    transform: scale(0.992);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.004);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes haptic-copy-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.075);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.haptic-roulette-card[data-snap-pulse="true"] {
+  animation: haptic-snap-pulse 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.haptic-modal-step[data-step-pulse="true"] {
+  animation: haptic-modal-step 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.haptic-copy-pop[data-copy-pulse="true"] {
+  animation: haptic-copy-pop 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -440,5 +494,12 @@
 
   .motion-press:active:not(:disabled) {
     transform: none;
+  }
+
+  .haptic-roulette-card[data-snap-pulse="true"],
+  .haptic-modal-step[data-step-pulse="true"],
+  .haptic-copy-pop[data-copy-pulse="true"] {
+    animation: none !important;
+    transform: none !important;
   }
 }

@@ -11,6 +11,7 @@ import {
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
 import { FONT_SOURCE_LABELS, loadFontPairing } from '../utils/fonts.ts';
+import { triggerHaptic } from '../utils/haptics.ts';
 import { getFaviconUrl, getHostname, getSafeHref } from '../utils/url.ts';
 
 interface ResourceListProps {
@@ -159,6 +160,7 @@ function ListRow({
     e.stopPropagation();
     if (!item.content) return;
     await copyText(item.content);
+    triggerHaptic('success');
     setCopiedContent(true);
     if (copyContentTimerRef.current !== null) {
       window.clearTimeout(copyContentTimerRef.current);
@@ -169,6 +171,7 @@ function ListRow({
   const handleCopySwatch = async (e: MouseEvent, hex: string) => {
     e.stopPropagation();
     await copyText(hex);
+    triggerHaptic('success');
     setCopiedHex(hex);
     if (copyHexTimerRef.current !== null) {
       window.clearTimeout(copyHexTimerRef.current);
@@ -382,10 +385,11 @@ function ListRow({
                   key={hex}
                   type="button"
                   onClick={(e) => handleCopySwatch(e, hex)}
+                  data-copy-pulse={copiedHex === hex ? 'true' : undefined}
                   title={copiedHex === hex ? `Copied ${hex}` : `Copy ${hex}`}
                   aria-label={`Copy swatch ${hex}`}
                   style={{ backgroundColor: hex }}
-                  className="w-5 h-5 rounded-full border border-ink/15 hover:scale-110 transition-transform cursor-pointer shrink-0"
+                  className="haptic-copy-pop w-5 h-5 rounded-full border border-ink/15 hover:scale-110 transition-transform cursor-pointer shrink-0"
                 />
               ))}
             </div>
@@ -395,8 +399,9 @@ function ListRow({
             <button
               type="button"
               onClick={handleCopySnippet}
+              data-copy-pulse={copiedContent ? 'true' : undefined}
               aria-label={`Copy content for ${item.title}`}
-              className="motion-press px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-ink bg-canvas/70 hover:bg-raised border border-hairline-strong rounded-[8px] whitespace-nowrap cursor-pointer"
+              className="haptic-copy-pop motion-press px-3 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-ink bg-canvas/70 hover:bg-raised border border-hairline-strong rounded-[8px] whitespace-nowrap cursor-pointer"
             >
               {copiedContent ? (
                 <>
@@ -471,7 +476,10 @@ function ListRow({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setConfirmingDelete(true)}
+                  onClick={() => {
+                    triggerHaptic('warning');
+                    setConfirmingDelete(true);
+                  }}
                   aria-label={`Delete ${item.title}`}
                   className="pad-icon text-ink-muted hover:text-danger hover:bg-danger/10 rounded-[8px] cursor-pointer"
                 >

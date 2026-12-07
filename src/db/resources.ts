@@ -1,6 +1,7 @@
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { SearchableResource } from '../lib/ai-search.ts';
 import type { ResourceMeta } from '../shared/constants.ts';
+import type { ValidatedBulkAction } from '../shared/validation.ts';
 import { db } from './index.ts';
 import { resources } from './schema.ts';
 
@@ -16,6 +17,8 @@ export interface ResourceWriteInput {
   content: string | null;
   meta: ResourceMeta | null;
   isPublic: boolean;
+  usageCount?: number;
+  lastUsedAt?: Date | null;
   userId?: number | null;
 }
 
@@ -214,6 +217,65 @@ export async function deleteResource(id: number) {
   } catch (error) {
     console.error('Database delete failed (deleteResource):', error);
     throw new Error('Failed to delete resource.', { cause: error });
+  }
+}
+
+export async function bulkOperateResources(action: ValidatedBulkAction): Promise<{
+  affectedCount: number;
+  updatedItems?: unknown[];
+  deletedIds?: number[];
+}> {
+  try {
+    return await db.transaction(async (tx) => {
+      const now = new Date();
+      if (action.action === 'delete') {
+        const deleted = await tx
+          .delete(resources)
+          .where(inArray(resources.id, action.ids))
+          .returning({ id: resources.id });
+        return {
+          affectedCount: deleted.length,
+          deletedIds: deleted.map((row) => row.id),
+        };
+      }
+
+      if (action.action === 'set_visibility') {
+        const updated = await tx
+          .update(resources)
+          .set({ isPublic: action.isPublic, updatedAt: now })
+          .where(inArray(resources.id, action.ids))
+          .returning();
+        return { affectedCount: updated.length, updatedItems: updated };
+      }
+
+      if (action.action === 'set_category') {
+        const updated = await tx
+          .update(resources)
+          .set({ category: action.category, updatedAt: now })
+          .where(inArray(resources.id, action.ids))
+          .returning();
+        return { affectedCount: updated.length, updatedItems: updated };
+      }
+
+      if (action.action === 'set_pricing') {
+        const updated = await tx
+          .update(resources)
+          .set({ pricing: action.pricing, updatedAt: now })
+          .where(inArray(resources.id, action.ids))
+          .returning();
+        return { affectedCount: updated.length, updatedItems: updated };
+      }
+
+      const updated = await tx
+        .update(resources)
+        .set({ usageCount: 0, lastUsedAt: null, updatedAt: now })
+        .where(inArray(resources.id, action.ids))
+        .returning();
+      return { affectedCount: updated.length, updatedItems: updated };
+    });
+  } catch (error) {
+    console.error('Database bulk operation failed:', error);
+    throw new Error('Failed to complete bulk operation.', { cause: error });
   }
 }
 

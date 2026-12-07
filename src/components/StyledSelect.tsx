@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { triggerHaptic } from '../utils/haptics.ts';
 
 export interface StyledSelectOption {
   value: string;
@@ -25,12 +26,13 @@ interface StyledSelectProps {
   showTriggerMeta?: boolean;
   triggerClassName?: string;
   menuClassName?: string;
+  menuAlign?: 'left' | 'right';
 }
 
 /**
  * Design-matched custom popover select menu replacing native browser <select> chrome.
  * Supports keyboard navigation (ArrowUp/Down, Home/End, Enter, Escape), optional
- * category color dots, tabular count suffixes, and smooth entrance animation.
+ * category color dots, tabular count suffixes, and viewport-safe mobile widths.
  */
 export function StyledSelect({
   id,
@@ -42,6 +44,7 @@ export function StyledSelect({
   showTriggerMeta = true,
   triggerClassName = '',
   menuClassName = '',
+  menuAlign = 'left',
 }: StyledSelectProps) {
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(() =>
@@ -98,6 +101,7 @@ export function StyledSelect({
   }, [open, highlightedIndex]);
 
   const commitSelection = (nextValue: string) => {
+    triggerHaptic('tick');
     onChange(nextValue);
     setOpen(false);
     triggerRef.current?.focus();
@@ -112,6 +116,7 @@ export function StyledSelect({
         event.key === ' '
       ) {
         event.preventDefault();
+        triggerHaptic('detent');
         setOpen(true);
       }
       return;
@@ -119,15 +124,19 @@ export function StyledSelect({
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
+      triggerHaptic('tick');
       setHighlightedIndex((prev) => (prev + 1) % options.length);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
+      triggerHaptic('tick');
       setHighlightedIndex((prev) => (prev - 1 + options.length) % options.length);
     } else if (event.key === 'Home') {
       event.preventDefault();
+      triggerHaptic('tick');
       setHighlightedIndex(0);
     } else if (event.key === 'End') {
       event.preventDefault();
+      triggerHaptic('tick');
       setHighlightedIndex(Math.max(0, options.length - 1));
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -137,6 +146,9 @@ export function StyledSelect({
       setOpen(false);
     }
   };
+
+  const alignClasses =
+    menuAlign === 'right' ? 'right-0 left-auto' : 'left-0 right-auto';
 
   return (
     <div
@@ -153,7 +165,12 @@ export function StyledSelect({
         aria-expanded={open}
         aria-controls={listboxId}
         aria-label={ariaLabel}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setOpen((prev) => {
+            triggerHaptic(prev ? 'tick' : 'detent');
+            return !prev;
+          });
+        }}
         className={`motion-press w-full inline-flex items-center justify-between gap-2 text-left cursor-pointer ${triggerClassName}`}
       >
         <span className="inline-flex items-center gap-2 min-w-0">
@@ -185,7 +202,7 @@ export function StyledSelect({
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          className={`animate-dropdown-in glass-popover absolute left-0 right-0 sm:min-w-[220px] mt-1.5 z-50 bg-card-solid/95 border border-hairline rounded-[14px] p-1.5 max-h-72 overflow-y-auto ${menuClassName}`}
+          className={`animate-dropdown-in glass-popover absolute ${alignClasses} min-w-[max(100%,232px)] max-w-[calc(100vw-2rem)] sm:min-w-[220px] mt-1.5 z-50 bg-card-solid/95 border border-hairline rounded-[14px] p-1.5 max-h-72 overflow-y-auto ${menuClassName}`}
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;
@@ -201,7 +218,7 @@ export function StyledSelect({
                 aria-selected={isSelected}
                 onMouseEnter={() => setHighlightedIndex(index)}
                 onClick={() => commitSelection(option.value)}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 text-left text-xs rounded-[8px] transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between gap-3 px-2.5 py-2.5 sm:py-2 text-left text-xs rounded-[8px] transition-colors cursor-pointer ${
                   isSelected
                     ? 'bg-raised/85 text-ink font-semibold'
                     : isHighlighted
@@ -217,7 +234,7 @@ export function StyledSelect({
                       className="w-2 h-2 rounded-full shrink-0"
                     />
                   )}
-                  <span className="truncate">{option.label}</span>
+                  <span className="whitespace-nowrap truncate">{option.label}</span>
                 </span>
 
                 <span className="inline-flex items-center gap-1.5 shrink-0">

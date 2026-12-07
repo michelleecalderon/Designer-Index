@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/auth.test.ts tests/visibility.test.ts tests/validation.test.ts tests/csv.test.ts tests/sort.test.ts tests/url-state.test.ts"
+    "test": "tsx --test tests/auth.test.ts tests/visibility.test.ts tests/validation.test.ts tests/csv.test.ts tests/sort.test.ts tests/url-state.test.ts tests/haptics.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

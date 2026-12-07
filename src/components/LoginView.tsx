@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Lock, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { triggerHaptic } from '../utils/haptics.ts';
 import { ThemeSwitch } from './ThemeSwitch.tsx';
 import { AuroraBackground } from './ui/aurora-background.tsx';
 
@@ -57,6 +58,7 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
       document.execCommand('copy');
       document.body.removeChild(textarea);
     }
+    triggerHaptic('success');
     setCopiedUid(true);
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
@@ -143,8 +145,9 @@ export function LoginView({ onNavigateHome }: LoginViewProps) {
                   <button
                     type="button"
                     onClick={handleCopyUid}
+                    data-copy-pulse={copiedUid ? 'true' : undefined}
                     aria-live="polite"
-                    className="motion-press pad-btn-xs inline-flex items-center gap-1 text-xs font-medium bg-card border border-hairline-strong hover:border-ink text-ink rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer"
+                    className="haptic-copy-pop motion-press pad-btn-xs inline-flex items-center gap-1 text-xs font-medium bg-card border border-hairline-strong hover:border-ink text-ink rounded-[8px] whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {copiedUid ? (
                       <>

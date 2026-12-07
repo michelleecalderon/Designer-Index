@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
+import { triggerHaptic } from '../utils/haptics.ts';
 import { getFaviconUrl, getHostname, getSafeHref } from '../utils/url.ts';
 
 function TableVisitIcon({ url }: { url: string }) {
@@ -97,6 +98,7 @@ export function ResourceTable({
     e.stopPropagation();
     if (!item.content) return;
     await copyText(item.content);
+    triggerHaptic('success');
     setCopiedId(item.id);
     if (copyIdTimerRef.current !== null) {
       window.clearTimeout(copyIdTimerRef.current);
@@ -109,6 +111,7 @@ export function ResourceTable({
   const handleCopyHex = async (e: MouseEvent, itemId: number, hex: string) => {
     e.stopPropagation();
     await copyText(hex);
+    triggerHaptic('success');
     const key = `${itemId}:${hex}`;
     setCopiedHexKey(key);
     if (copyHexTimerRef.current !== null) {
@@ -216,10 +219,11 @@ export function ResourceTable({
                             key={hex}
                             type="button"
                             onClick={(e) => handleCopyHex(e, item.id, hex)}
+                            data-copy-pulse={copiedHexKey === key ? 'true' : undefined}
                             title={copiedHexKey === key ? `Copied ${hex}` : `Copy ${hex}`}
                             aria-label={`Copy ${hex}`}
                             style={{ backgroundColor: hex }}
-                            className="w-4 h-4 rounded-full border border-ink/15 hover:scale-110 transition-transform cursor-pointer shrink-0"
+                            className="haptic-copy-pop w-4 h-4 rounded-full border border-ink/15 hover:scale-110 transition-transform cursor-pointer shrink-0"
                           />
                         );
                       })}
@@ -338,8 +342,9 @@ export function ResourceTable({
                         <button
                           type="button"
                           onClick={(e) => handleCopyContent(e, item)}
+                          data-copy-pulse={copiedId === item.id ? 'true' : undefined}
                           aria-label={`Copy content for ${item.title}`}
-                          className="motion-press pad-btn-xs inline-flex items-center gap-1 font-medium text-ink hover:bg-raised/80 rounded-[8px] cursor-pointer"
+                          className="haptic-copy-pop motion-press pad-btn-xs inline-flex items-center gap-1 font-medium text-ink hover:bg-raised/80 rounded-[8px] cursor-pointer"
                         >
                           {copiedId === item.id ? (
                             <Check className="w-3 h-3" aria-hidden="true" />
@@ -381,7 +386,10 @@ export function ResourceTable({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteId(item.id)}
+                            onClick={() => {
+                              triggerHaptic('warning');
+                              setConfirmDeleteId(item.id);
+                            }}
                             aria-label={`Delete ${item.title}`}
                             className="pad-icon text-ink-muted hover:text-danger hover:bg-danger/10 rounded-[8px] cursor-pointer"
                           >

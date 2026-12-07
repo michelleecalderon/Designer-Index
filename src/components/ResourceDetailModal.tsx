@@ -13,6 +13,7 @@ import {
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
 import { getFontSourceInfo, loadFontPairing } from '../utils/fonts.ts';
+import { triggerHaptic } from '../utils/haptics.ts';
 import {
   getFaviconUrl,
   getHostname,
@@ -59,7 +60,10 @@ export function ResourceDetailModal({
   const [copied, setCopied] = useState(false);
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [faviconFailed, setFaviconFailed] = useState(false);
+  const [stepPulsing, setStepPulsing] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const prevItemIdRef = useRef<number | null>(null);
+  const stepPulseTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const copyHexTimerRef = useRef<number | null>(null);
 
@@ -71,6 +75,24 @@ export function ResourceDetailModal({
     setCopied(false);
     setCopiedHex(null);
     setFaviconFailed(false);
+  }, [item?.id]);
+
+  useEffect(() => {
+    const nextId = item?.id ?? null;
+    const prevId = prevItemIdRef.current;
+    prevItemIdRef.current = nextId;
+
+    if (nextId !== null && prevId !== null && nextId !== prevId) {
+      setStepPulsing(true);
+      if (stepPulseTimerRef.current !== null) {
+        window.clearTimeout(stepPulseTimerRef.current);
+      }
+      stepPulseTimerRef.current = window.setTimeout(() => {
+        setStepPulsing(false);
+      }, 150);
+    } else if (nextId === null) {
+      setStepPulsing(false);
+    }
   }, [item?.id]);
 
   useEffect(() => {
@@ -120,6 +142,9 @@ export function ResourceDetailModal({
 
   useEffect(() => {
     return () => {
+      if (stepPulseTimerRef.current !== null) {
+        window.clearTimeout(stepPulseTimerRef.current);
+      }
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
@@ -161,6 +186,7 @@ export function ResourceDetailModal({
       paletteMeta?.colors.join(', ') || item.content || item.description;
     if (!textToCopy) return;
     await copyText(textToCopy);
+    triggerHaptic('success');
     setCopied(true);
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
@@ -170,6 +196,7 @@ export function ResourceDetailModal({
 
   const handleCopyHex = async (hex: string) => {
     await copyText(hex);
+    triggerHaptic('success');
     setCopiedHex(hex);
     if (copyHexTimerRef.current !== null) {
       window.clearTimeout(copyHexTimerRef.current);
@@ -204,7 +231,8 @@ export function ResourceDetailModal({
       }}
     >
       <div
-        className="animate-modal-in glass-modal w-full max-w-2xl max-h-[86vh] flex flex-col bg-card-solid/95 border border-hairline rounded-[24px] overflow-hidden"
+        data-step-pulse={stepPulsing ? 'true' : undefined}
+        className="animate-modal-in haptic-modal-step glass-modal w-full max-w-2xl max-h-[86vh] flex flex-col bg-card-solid/95 border border-hairline rounded-[24px] overflow-hidden"
       >
         {/* Top Overlay Header */}
         <div className="px-6 sm:px-7 pt-6 pb-5 border-b border-hairline flex items-start justify-between gap-4">
@@ -406,7 +434,8 @@ export function ResourceDetailModal({
                 <button
                   type="button"
                   onClick={handleCopyContent}
-                  className="motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap cursor-pointer"
+                  data-copy-pulse={copied ? 'true' : undefined}
+                  className="haptic-copy-pop motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap cursor-pointer"
                   aria-live="polite"
                 >
                   {copied ? (
@@ -431,8 +460,9 @@ export function ResourceDetailModal({
                       key={hex}
                       type="button"
                       onClick={() => handleCopyHex(hex)}
+                      data-copy-pulse={isHexCopied ? 'true' : undefined}
                       aria-label={`Copy swatch color ${hex}`}
-                      className="motion-press text-left group/swatch cursor-pointer p-1.5 -m-1.5 hover:bg-raised/45 rounded-[14px]"
+                      className="haptic-copy-pop motion-press text-left group/swatch cursor-pointer p-1.5 -m-1.5 hover:bg-raised/45 rounded-[14px]"
                     >
                       <div
                         style={{ backgroundColor: hex }}
@@ -467,7 +497,8 @@ export function ResourceDetailModal({
                   <button
                     type="button"
                     onClick={handleCopyContent}
-                    className="motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-card/80 rounded-[8px] whitespace-nowrap cursor-pointer"
+                    data-copy-pulse={copied ? 'true' : undefined}
+                    className="haptic-copy-pop motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-card/80 rounded-[8px] whitespace-nowrap cursor-pointer"
                     aria-live="polite"
                   >
                     {copied ? (
@@ -496,7 +527,8 @@ export function ResourceDetailModal({
                   <button
                     type="button"
                     onClick={handleCopyContent}
-                    className="motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap cursor-pointer"
+                    data-copy-pulse={copied ? 'true' : undefined}
+                    className="haptic-copy-pop motion-press pad-btn-xs inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-raised/75 rounded-[8px] whitespace-nowrap cursor-pointer"
                     aria-live="polite"
                   >
                     {copied ? (

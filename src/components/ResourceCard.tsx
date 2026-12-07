@@ -16,6 +16,7 @@ import {
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
 import { FONT_SOURCE_LABELS, loadFontPairing } from '../utils/fonts.ts';
+import { triggerHaptic } from '../utils/haptics.ts';
 import { getFaviconUrl, getHostname, getSafeHref } from '../utils/url.ts';
 
 interface ResourceCardProps {
@@ -108,6 +109,7 @@ export function ResourceCard({
     e.stopPropagation();
     if (!item.content) return;
     await copyText(item.content);
+    triggerHaptic('success');
     setCopiedContent(true);
     if (copyContentTimerRef.current !== null) {
       window.clearTimeout(copyContentTimerRef.current);
@@ -118,6 +120,7 @@ export function ResourceCard({
   const handleCopySwatch = async (e: MouseEvent, hex: string) => {
     e.stopPropagation();
     await copyText(hex);
+    triggerHaptic('success');
     setCopiedHex(hex);
     if (copyHexTimerRef.current !== null) {
       window.clearTimeout(copyHexTimerRef.current);
@@ -306,10 +309,11 @@ export function ResourceCard({
                     key={hex}
                     type="button"
                     onClick={(e) => handleCopySwatch(e, hex)}
+                    data-copy-pulse={copiedHex === hex ? 'true' : undefined}
                     title={copiedHex === hex ? `Copied ${hex}` : `Copy ${hex}`}
                     aria-label={`Copy swatch ${hex}`}
                     style={{ backgroundColor: hex }}
-                    className="pointer-events-auto w-5 h-5 rounded-full border border-ink/15 hover:scale-110 transition-transform cursor-pointer shrink-0"
+                    className="haptic-copy-pop pointer-events-auto w-5 h-5 rounded-full border border-ink/15 hover:scale-110 transition-transform cursor-pointer shrink-0"
                   />
                 ))}
               </div>
@@ -338,8 +342,9 @@ export function ResourceCard({
                   <button
                     type="button"
                     onClick={handleCopySnippet}
+                    data-copy-pulse={copiedContent ? 'true' : undefined}
                     aria-label={`Copy ${componentMeta ? 'code' : 'prompt'} for ${item.title}`}
-                    className="pointer-events-auto pad-btn-xs -mr-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary hover:text-ink hover:bg-card/80 rounded-[6px] cursor-pointer"
+                    className="haptic-copy-pop pointer-events-auto pad-btn-xs -mr-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary hover:text-ink hover:bg-card/80 rounded-[6px] cursor-pointer"
                   >
                     {copiedContent ? (
                       <>
@@ -458,7 +463,10 @@ export function ResourceCard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setConfirmingDelete(true)}
+                  onClick={() => {
+                    triggerHaptic('warning');
+                    setConfirmingDelete(true);
+                  }}
                   aria-label={`Delete ${item.title}`}
                   className="pad-icon text-ink-muted hover:text-danger hover:bg-danger/10 cursor-pointer rounded-[8px]"
                 >
