@@ -9,6 +9,7 @@ import {
   validateQuickResourcePatch,
   validateResourcePayload,
 } from '../src/shared/validation.ts';
+import { resolveResourceCornerSlots } from '../src/utils/url.ts';
 
 describe('Payload validation and normalization', () => {
   it('rejects non-http(s) URLs and missing required fields by itemType', () => {
@@ -302,5 +303,122 @@ describe('Payload validation and normalization', () => {
       validateBulkResourceAction({ action: 'drop_table', ids: [1] }).ok,
       false
     );
+  });
+
+  it('promotes standalone GitHub links to repo and deduplicates identical url/repoUrl', () => {
+    const githubSubmittedAsLink = validateResourcePayload({
+      itemType: 'link',
+      title: 'HyperFrames',
+      description: 'Programmatic video composition engine.',
+      category: 'Design Tools',
+      pricing: 'Free',
+      url: 'https://github.com/heygen-com/hyperframes',
+    });
+    assert.equal(githubSubmittedAsLink.ok, true);
+    if (githubSubmittedAsLink.ok) {
+      assert.equal(githubSubmittedAsLink.data.itemType, 'repo');
+      assert.equal(githubSubmittedAsLink.data.url, null);
+      assert.equal(
+        githubSubmittedAsLink.data.repoUrl,
+        'https://github.com/heygen-com/hyperframes'
+      );
+    }
+
+    const duplicateRepoPair = validateResourcePayload({
+      itemType: 'repo',
+      title: 'video-use',
+      description: 'Open-source video agent toolkit.',
+      category: 'Design Tools',
+      pricing: 'Free',
+      url: 'https://www.github.com/browser-use/video-use/',
+      repoUrl: 'https://github.com/browser-use/video-use',
+    });
+    assert.equal(duplicateRepoPair.ok, true);
+    if (duplicateRepoPair.ok) {
+      assert.equal(duplicateRepoPair.data.itemType, 'repo');
+      assert.equal(duplicateRepoPair.data.url, null);
+      assert.equal(
+        duplicateRepoPair.data.repoUrl,
+        'https://github.com/browser-use/video-use'
+      );
+    }
+  });
+
+  it('resolves unified top-left and top-right corner icon slots for every resource type', () => {
+    const standardSite = resolveResourceCornerSlots({
+      itemType: 'link',
+      url: 'https://stripe.com',
+      repoUrl: null,
+      meta: null,
+    });
+    assert.deepEqual(standardSite.left, {
+      kind: 'favicon',
+      href: 'https://stripe.com/',
+    });
+    assert.equal(standardSite.rightRepoHref, null);
+    assert.equal(standardSite.rightFaviconHref, null);
+
+    const dualLinkTool = resolveResourceCornerSlots({
+      itemType: 'link',
+      url: 'https://impeccable.style/',
+      repoUrl: 'https://github.com/pbakaus/impeccable',
+      meta: null,
+    });
+    assert.deepEqual(dualLinkTool.left, {
+      kind: 'favicon',
+      href: 'https://impeccable.style/',
+    });
+    assert.equal(
+      dualLinkTool.rightRepoHref,
+      'https://github.com/pbakaus/impeccable'
+    );
+    assert.equal(dualLinkTool.rightFaviconHref, null);
+
+    const repoOnly = resolveResourceCornerSlots({
+      itemType: 'repo',
+      url: null,
+      repoUrl: 'https://github.com/aider-ai/aider',
+      meta: null,
+    });
+    assert.deepEqual(repoOnly.left, {
+      kind: 'repo',
+      href: 'https://github.com/aider-ai/aider',
+    });
+    assert.equal(repoOnly.rightRepoHref, null);
+    assert.equal(repoOnly.rightFaviconHref, null);
+    assert.equal(repoOnly.isRepoOnly, true);
+
+    const fontWithReferenceSite = resolveResourceCornerSlots({
+      itemType: 'note',
+      url: 'https://fonts.google.com/share?family=Inter',
+      repoUrl: null,
+      meta: {
+        kind: 'font_pairing',
+        headingFont: 'Instrument Serif',
+        bodyFont: 'DM Sans',
+      },
+    });
+    assert.deepEqual(fontWithReferenceSite.left, {
+      kind: 'type',
+      typeKind: 'font_pairing',
+    });
+    assert.equal(
+      fontWithReferenceSite.rightFaviconHref,
+      'https://fonts.google.com/share?family=Inter'
+    );
+    assert.equal(fontWithReferenceSite.rightRepoHref, null);
+
+    const promptOnly = resolveResourceCornerSlots({
+      itemType: 'prompt',
+      url: null,
+      repoUrl: null,
+      meta: null,
+    });
+    assert.deepEqual(promptOnly.left, {
+      kind: 'type',
+      typeKind: 'prompt',
+    });
+    assert.equal(promptOnly.rightFaviconHref, null);
+    assert.equal(promptOnly.rightRepoHref, null);
   });
 });

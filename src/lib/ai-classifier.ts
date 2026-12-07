@@ -9,8 +9,12 @@ import {
   type ResourceMeta,
   type ResourcePricing,
 } from '../shared/constants.ts';
-import { normalizeTags } from '../shared/tags.ts';
-import { RESOURCE_LIMITS, sanitizeResourceMeta } from '../shared/validation.ts';
+import { normalizeTags, normalizeUrlForCompare } from '../shared/tags.ts';
+import {
+  isGithubRepoUrl,
+  RESOURCE_LIMITS,
+  sanitizeResourceMeta,
+} from '../shared/validation.ts';
 import type { UrlMetadataResult } from './url-metadata.ts';
 
 const AI_CLASSIFY_TIMEOUT_MS = 15_000;
@@ -63,19 +67,6 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
-}
-
-function isGitHubRepoUrl(url: string | null | undefined): boolean {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url);
-    return (
-      parsed.hostname.replace(/^www\./, '').toLowerCase() === 'github.com' &&
-      parsed.pathname.split('/').filter(Boolean).length >= 2
-    );
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -255,7 +246,7 @@ export async function classifyResourceInput(
     (ITEM_TYPES as readonly string[]).includes(parsed.item_type)
       ? (parsed.item_type as ResourceItemType)
       : urlMeta.isUrl
-        ? isGitHubRepoUrl(urlMeta.normalizedUrl)
+        ? isGithubRepoUrl(urlMeta.normalizedUrl)
           ? 'repo'
           : 'link'
         : 'note';
@@ -296,23 +287,31 @@ export async function classifyResourceInput(
   let rawUrl =
     typeof parsed.url === 'string' && parsed.url.trim()
       ? parsed.url.trim().slice(0, RESOURCE_LIMITS.urlMax)
-      : urlMeta.isUrl && !isGitHubRepoUrl(urlMeta.normalizedUrl)
+      : urlMeta.isUrl && !isGithubRepoUrl(urlMeta.normalizedUrl)
         ? urlMeta.normalizedUrl
         : null;
 
   let rawRepoUrl =
     typeof parsed.repo_url === 'string' && parsed.repo_url.trim()
       ? parsed.repo_url.trim().slice(0, RESOURCE_LIMITS.urlMax)
-      : urlMeta.isUrl && isGitHubRepoUrl(urlMeta.normalizedUrl)
+      : urlMeta.isUrl && isGithubRepoUrl(urlMeta.normalizedUrl)
         ? urlMeta.normalizedUrl
         : null;
+
+  if (
+    rawUrl &&
+    rawRepoUrl &&
+    normalizeUrlForCompare(rawUrl) === normalizeUrlForCompare(rawRepoUrl)
+  ) {
+    rawUrl = null;
+  }
 
   // Normalize standalone GitHub URLs into repo_url cleanly
   if (item_type === 'repo' && !rawRepoUrl && rawUrl) {
     rawRepoUrl = rawUrl;
     rawUrl = null;
   }
-  if (!rawRepoUrl && isGitHubRepoUrl(rawUrl) && item_type === 'link') {
+  if (!rawRepoUrl && isGithubRepoUrl(rawUrl) && item_type === 'link') {
     item_type = 'repo';
     rawRepoUrl = rawUrl;
     rawUrl = null;

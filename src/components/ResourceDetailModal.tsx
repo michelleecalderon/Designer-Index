@@ -15,11 +15,15 @@ import { getCategoryAccent, getPricingTheme } from '../shared/theme.ts';
 import { getFontSourceInfo, loadFontPairing } from '../utils/fonts.ts';
 import { triggerHaptic } from '../utils/haptics.ts';
 import {
-  getFaviconUrl,
   getHostname,
   getRepoDisplayLabel,
-  getSafeHref,
+  resolveResourceCornerSlots,
 } from '../utils/url.ts';
+import {
+  getTypeIdentifierLabel,
+  ResourceSiteFavicon,
+  ResourceTypeGlyph,
+} from './ResourceCornerIcons.tsx';
 
 interface ResourceDetailModalProps {
   item: ResourceItem | null;
@@ -59,7 +63,6 @@ export function ResourceDetailModal({
 }: ResourceDetailModalProps) {
   const [copied, setCopied] = useState(false);
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
-  const [faviconFailed, setFaviconFailed] = useState(false);
   const [stepPulsing, setStepPulsing] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const prevItemIdRef = useRef<number | null>(null);
@@ -74,7 +77,6 @@ export function ResourceDetailModal({
   useEffect(() => {
     setCopied(false);
     setCopiedHex(null);
-    setFaviconFailed(false);
   }, [item?.id]);
 
   useEffect(() => {
@@ -156,11 +158,13 @@ export function ResourceDetailModal({
 
   if (!item) return null;
 
-  const safeHref = getSafeHref(item.url);
-  const safeRepoHref = getSafeHref(item.repoUrl);
-  const hostname = getHostname(item.url);
-  const repoLabel = getRepoDisplayLabel(item.repoUrl);
-  const faviconUrl = getFaviconUrl(item.url);
+  const corners = resolveResourceCornerSlots(item);
+  const { safeHref, safeRepoHref } = corners;
+  const hostname = getHostname(safeHref ?? safeRepoHref);
+  const rightFaviconHost = corners.rightFaviconHref
+    ? getHostname(corners.rightFaviconHref)
+    : null;
+  const repoLabel = getRepoDisplayLabel(safeRepoHref);
   const pricingTheme = getPricingTheme(item.pricing);
   const categoryAccent = isCategoryHighlighted
     ? getCategoryAccent(item.category)
@@ -235,109 +239,163 @@ export function ResourceDetailModal({
         className="animate-modal-in haptic-modal-step glass-modal w-full max-w-2xl max-h-[86vh] flex flex-col bg-card-solid/95 border border-hairline rounded-[24px] overflow-hidden"
       >
         {/* Top Overlay Header */}
-        <div className="px-6 sm:px-7 pt-6 pb-5 border-b border-hairline flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-medium text-ink-muted mb-1.5">
-              <span>{getTypeLabel()}</span>
-              {!item.isPublic && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-ink">
-                    <Lock className="w-3 h-3" aria-hidden="true" />
-                    <span>Private</span>
-                  </span>
-                </>
+        <div className="px-6 sm:px-7 pt-5 pb-5 border-b border-hairline">
+          <div className="flex items-center justify-between gap-3 mb-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {corners.left.kind === 'favicon' && (
+                <a
+                  href={corners.left.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => onTrackVisit?.(item)}
+                  aria-label={`Visit ${item.title} website`}
+                  title={hostname ? `Visit ${hostname}` : corners.left.href}
+                  className="motion-press w-7 h-7 rounded-[8px] bg-raised/55 hover:bg-raised border border-hairline/70 hover:border-hairline-strong flex items-center justify-center shrink-0 text-ink-muted hover:text-ink"
+                >
+                  <ResourceSiteFavicon url={corners.left.href} />
+                </a>
               )}
-            </div>
-            <div className="flex items-center gap-3 min-w-0">
-              {(item.itemType === 'link' || item.itemType === 'repo') &&
-                !fontMeta &&
-                !paletteMeta &&
-                !componentMeta && (
-                  <span className="w-6 h-6 rounded-[6px] flex items-center justify-center shrink-0 overflow-hidden">
-                    {faviconUrl && !faviconFailed ? (
-                      <img
-                        src={faviconUrl}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        onError={() => setFaviconFailed(true)}
-                        className="w-5 h-5 object-contain dark:bg-slate-200/95 dark:p-[2px] dark:rounded-[4px]"
-                      />
-                    ) : item.itemType === 'repo' ? (
-                      <Github className="w-4 h-4 text-ink" aria-hidden="true" />
-                    ) : null}
-                  </span>
-                )}
-              <h2
-                id="resource-detail-title"
-                className="font-display text-2xl sm:text-[26px] font-semibold text-ink leading-tight tracking-[-0.015em]"
-              >
-                {item.title}
-              </h2>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 pt-0.5">
-            {(hasPrev || hasNext) && (
-              <div
-                className="inline-flex items-center gap-1 mr-0.5"
-                role="group"
-                aria-label="Browse resources"
-              >
-                <button
-                  type="button"
-                  onClick={onPrev}
-                  disabled={!hasPrev}
-                  aria-label="Previous resource"
-                  title="Previous resource (Left arrow)"
-                  className="motion-press pad-icon inline-flex items-center justify-center w-8 h-8 text-ink-secondary hover:text-ink hover:bg-raised/75 border border-hairline rounded-[9px] disabled:opacity-35 disabled:cursor-default cursor-pointer"
+              {corners.left.kind === 'repo' && (
+                <a
+                  href={corners.left.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => onTrackVisit?.(item)}
+                  aria-label={`Open GitHub repository for ${item.title}`}
+                  title={repoLabel ? `GitHub · ${repoLabel}` : 'Open GitHub repository'}
+                  className="motion-press w-7 h-7 rounded-[8px] bg-raised/55 hover:bg-raised border border-hairline/70 hover:border-hairline-strong flex items-center justify-center shrink-0 text-ink-secondary hover:text-ink"
                 >
-                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                </button>
-                {positionLabel && (
-                  <span className="hidden sm:inline-block px-1 text-[11px] font-mono tabular-nums text-ink-muted select-none">
-                    {positionLabel}
-                  </span>
+                  <Github className="w-4 h-4" aria-hidden="true" />
+                </a>
+              )}
+
+              {corners.left.kind === 'type' && (
+                <span
+                  title={getTypeIdentifierLabel(corners.left.typeKind)}
+                  aria-hidden="true"
+                  className="w-7 h-7 rounded-[8px] bg-raised/55 border border-hairline/70 flex items-center justify-center shrink-0 text-ink-secondary"
+                >
+                  <ResourceTypeGlyph typeKind={corners.left.typeKind} className="w-4 h-4" />
+                </span>
+              )}
+
+              <div className="flex items-center gap-2 text-xs font-medium text-ink-muted min-w-0 truncate">
+                <span className="truncate">{getTypeLabel()}</span>
+                {!item.isPublic && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-ink shrink-0">
+                      <Lock className="w-3 h-3" aria-hidden="true" />
+                      <span>Private</span>
+                    </span>
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={onNext}
-                  disabled={!hasNext}
-                  aria-label="Next resource"
-                  title="Next resource (Right arrow)"
-                  className="motion-press pad-icon inline-flex items-center justify-center w-8 h-8 text-ink-secondary hover:text-ink hover:bg-raised/75 border border-hairline rounded-[9px] disabled:opacity-35 disabled:cursor-default cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                </button>
               </div>
-            )}
+            </div>
 
-            {isAdmin && onEdit && (
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {(corners.rightRepoHref || corners.rightFaviconHref) && (
+                <div className="inline-flex items-center gap-1 mr-0.5">
+                  {corners.rightRepoHref && (
+                    <a
+                      href={corners.rightRepoHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => onTrackVisit?.(item)}
+                      aria-label={`Open GitHub repository for ${item.title}`}
+                      title={repoLabel ? `GitHub · ${repoLabel}` : 'Open GitHub repository'}
+                      className="motion-press w-8 h-8 inline-flex items-center justify-center text-ink-secondary hover:text-ink bg-raised/55 hover:bg-raised border border-hairline hover:border-hairline-strong rounded-[9px]"
+                    >
+                      <Github className="w-3.5 h-3.5" aria-hidden="true" />
+                    </a>
+                  )}
+                  {corners.rightFaviconHref && (
+                    <a
+                      href={corners.rightFaviconHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => onTrackVisit?.(item)}
+                      aria-label={`Visit ${item.title} website`}
+                      title={
+                        rightFaviconHost
+                          ? `Visit ${rightFaviconHost}`
+                          : corners.rightFaviconHref
+                      }
+                      className="motion-press w-8 h-8 inline-flex items-center justify-center text-ink-muted hover:text-ink bg-raised/55 hover:bg-raised border border-hairline hover:border-hairline-strong rounded-[9px]"
+                    >
+                      <ResourceSiteFavicon url={corners.rightFaviconHref} />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {(hasPrev || hasNext) && (
+                <div
+                  className="inline-flex items-center gap-1 mr-0.5"
+                  role="group"
+                  aria-label="Browse resources"
+                >
+                  <button
+                    type="button"
+                    onClick={onPrev}
+                    disabled={!hasPrev}
+                    aria-label="Previous resource"
+                    title="Previous resource (Left arrow)"
+                    className="motion-press pad-icon inline-flex items-center justify-center w-8 h-8 text-ink-secondary hover:text-ink hover:bg-raised/75 border border-hairline rounded-[9px] disabled:opacity-35 disabled:cursor-default cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  {positionLabel && (
+                    <span className="hidden sm:inline-block px-1 text-[11px] font-mono tabular-nums text-ink-muted select-none">
+                      {positionLabel}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    disabled={!hasNext}
+                    aria-label="Next resource"
+                    title="Next resource (Right arrow)"
+                    className="motion-press pad-icon inline-flex items-center justify-center w-8 h-8 text-ink-secondary hover:text-ink hover:bg-raised/75 border border-hairline rounded-[9px] disabled:opacity-35 disabled:cursor-default cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              {isAdmin && onEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEdit(item);
+                  }}
+                  className="motion-press pad-btn-xs inline-flex items-center gap-1 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink hover:bg-raised/75 rounded-[10px] whitespace-nowrap cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+              )}
+
               <button
+                ref={closeButtonRef}
                 type="button"
-                onClick={() => {
-                  onClose();
-                  onEdit(item);
-                }}
-                className="motion-press pad-btn-xs inline-flex items-center gap-1 min-h-[36px] text-xs font-medium text-ink-secondary hover:text-ink hover:bg-raised/75 rounded-[10px] whitespace-nowrap cursor-pointer"
+                onClick={onClose}
+                aria-label="Close detail overlay"
+                className="motion-press pad-icon inline-flex items-center justify-center w-9 h-9 text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[10px] cursor-pointer"
               >
-                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Edit</span>
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
-            )}
-
-            <button
-              ref={closeButtonRef}
-              type="button"
-              onClick={onClose}
-              aria-label="Close detail overlay"
-              className="motion-press pad-icon inline-flex items-center justify-center w-9 h-9 text-ink-muted hover:text-ink hover:bg-raised/75 rounded-[10px] cursor-pointer"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            </div>
           </div>
+
+          <h2
+            id="resource-detail-title"
+            className="font-display text-2xl sm:text-[26px] font-semibold text-ink leading-tight tracking-[-0.015em]"
+          >
+            {item.title}
+          </h2>
         </div>
 
         {/* Scrollable Content & Type-Specific Body */}

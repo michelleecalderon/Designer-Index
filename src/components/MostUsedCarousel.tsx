@@ -6,11 +6,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, Flame } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Flame } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
 import { triggerHaptic } from '../utils/haptics.ts';
-import { getSafeHref } from '../utils/url.ts';
+import { ResourceCornerBar } from './ResourceCornerIcons.tsx';
 
 export const MOST_USED_MAX_ITEMS = 8;
 
@@ -385,12 +385,14 @@ export function MostUsedCarousel({
           {Array.from({ length: 4 }).map((_, index) => (
             <div
               key={index}
-              className="shrink-0 w-[78%] min-[480px]:w-[248px] sm:w-[258px] lg:w-[268px] h-[112px] glass-surface bg-card border border-hairline rounded-[18px] p-3.5 animate-pulse flex flex-col justify-between"
+              className="shrink-0 w-[78%] min-[480px]:w-[248px] sm:w-[258px] lg:w-[268px] h-[138px] glass-surface bg-card border border-hairline rounded-[18px] p-3.5 animate-pulse flex flex-col justify-between"
             >
+              <div className="flex items-center justify-between">
+                <div className="w-7 h-7 bg-raised rounded-[8px]" />
+              </div>
               <div className="space-y-2">
                 <div className="h-3.5 w-32 bg-raised rounded-[5px]" />
                 <div className="h-3 w-full bg-raised/70 rounded-[5px]" />
-                <div className="h-3 w-2/3 bg-raised/60 rounded-[5px]" />
               </div>
               <div className="h-3 w-20 bg-raised/80 rounded-[5px]" />
             </div>
@@ -415,12 +417,6 @@ export function MostUsedCarousel({
             return boundedItems.map((item, cardIndex) => {
               const slotKey = `${setIndex}-${cardIndex}`;
               const isSnapPulsing = pulsingSlotKey === slotKey;
-              const safeHref = getSafeHref(item.url);
-              const safeRepoHref = getSafeHref(item.repoUrl);
-              const primaryHref =
-                item.itemType === 'repo'
-                  ? safeRepoHref ?? safeHref
-                  : safeHref ?? safeRepoHref;
               const categoryAccent = getCategoryAccent(item.category);
               const isHighlighted =
                 selectedCategory !== 'All' && selectedCategory === item.category;
@@ -446,36 +442,23 @@ export function MostUsedCarousel({
                     className="absolute inset-0 z-0 rounded-[18px] cursor-pointer focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2"
                   />
 
-                  <div className="relative z-10 pointer-events-none h-full flex flex-col justify-between gap-2.5">
-                    <div className="min-w-0">
-                      {primaryHref ? (
-                        <a
-                          href={primaryHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          tabIndex={isClone ? -1 : undefined}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onTrackVisit?.(item);
-                          }}
-                          aria-label={`Visit ${item.title} (opens in new tab)`}
-                          className="pointer-events-auto inline-flex items-center gap-1 max-w-full font-display text-[14px] font-semibold text-ink leading-snug hover:underline underline-offset-4 decoration-ink/40 rounded-[4px]"
-                        >
-                          <span className="truncate">{item.title}</span>
-                          <ArrowUpRight
-                            className="w-3.5 h-3.5 text-ink-muted shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                            aria-hidden="true"
-                          />
-                        </a>
-                      ) : (
+                  <div className="relative z-10 pointer-events-none h-full flex flex-col justify-between gap-2">
+                    <div className="min-w-0 space-y-2">
+                      <ResourceCornerBar
+                        item={item}
+                        compact
+                        tabIndex={isClone ? -1 : undefined}
+                        onTrackVisit={onTrackVisit}
+                      />
+
+                      <div className="min-w-0">
                         <h3 className="font-display text-[14px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink/35 truncate">
                           {item.title}
                         </h3>
-                      )}
-
-                      <p className="mt-1 text-[12.5px] text-ink-secondary leading-relaxed line-clamp-2">
-                        {item.description}
-                      </p>
+                        <p className="mt-1 text-[12.5px] text-ink-secondary leading-relaxed line-clamp-2">
+                          {item.description}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 text-[11.5px] min-w-0">

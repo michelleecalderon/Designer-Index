@@ -1,3 +1,6 @@
+import type { ResourceItem } from '../shared/constants.ts';
+import { normalizeUrlForCompare } from '../shared/tags.ts';
+
 /**
  * Validates external URLs so only http: and https: links can be rendered in href attributes.
  * Blocks javascript: or data: URIs before they ever reach the DOM.
@@ -49,4 +52,110 @@ export function getRepoDisplayLabel(rawUrl: string | null | undefined): string |
   } catch {
     return null;
   }
+}
+
+export type ResourceIdentifierKind =
+  | 'font_pairing'
+  | 'palette'
+  | 'component'
+  | 'prompt'
+  | 'note';
+
+export type LeftCornerSlot =
+  | { kind: 'type'; typeKind: ResourceIdentifierKind }
+  | { kind: 'repo'; href: string }
+  | { kind: 'favicon'; href: string }
+  | { kind: 'none' };
+
+export interface ResourceCornerSlots {
+  left: LeftCornerSlot;
+  rightRepoHref: string | null;
+  rightFaviconHref: string | null;
+  safeHref: string | null;
+  safeRepoHref: string | null;
+  isRepoOnly: boolean;
+}
+
+/**
+ * Resolves unified top-left and top-right icon slots across cards, carousel, and modal:
+ * 1. Non-link primary resources (font pairing, palette, component, prompt, note):
+ *    type identifier at top-left; optional repo and/or website favicon link at top-right.
+ * 2. Repo-only resources (no separate website URL):
+ *    clickable GitHub logo at top-left only; top-right stays empty.
+ * 3. Website / dual-link resources:
+ *    clickable website favicon link at top-left; optional GitHub logo link at top-right.
+ */
+export function resolveResourceCornerSlots(
+  item: Pick<ResourceItem, 'itemType' | 'url' | 'repoUrl' | 'meta'>
+): ResourceCornerSlots {
+  let safeHref = getSafeHref(item.url);
+  let safeRepoHref = getSafeHref(item.repoUrl);
+
+  if (
+    safeHref &&
+    safeRepoHref &&
+    normalizeUrlForCompare(safeHref) === normalizeUrlForCompare(safeRepoHref)
+  ) {
+    safeHref = null;
+  }
+
+  if (item.itemType === 'repo' && !safeRepoHref && safeHref) {
+    safeRepoHref = safeHref;
+    safeHref = null;
+  }
+
+  let typeKind: ResourceIdentifierKind | null = null;
+  if (item.meta?.kind === 'font_pairing') {
+    typeKind = 'font_pairing';
+  } else if (item.meta?.kind === 'palette') {
+    typeKind = 'palette';
+  } else if (item.meta?.kind === 'component') {
+    typeKind = 'component';
+  } else if (item.itemType === 'prompt') {
+    typeKind = 'prompt';
+  } else if (item.itemType === 'note') {
+    typeKind = 'note';
+  }
+
+  if (typeKind) {
+    return {
+      left: { kind: 'type', typeKind },
+      rightRepoHref: safeRepoHref,
+      rightFaviconHref: safeHref,
+      safeHref,
+      safeRepoHref,
+      isRepoOnly: false,
+    };
+  }
+
+  if (!safeHref && safeRepoHref) {
+    return {
+      left: { kind: 'repo', href: safeRepoHref },
+      rightRepoHref: null,
+      rightFaviconHref: null,
+      safeHref: null,
+      safeRepoHref,
+      isRepoOnly: true,
+    };
+  }
+
+  if (safeHref) {
+    return {
+      left: { kind: 'favicon', href: safeHref },
+      rightRepoHref: safeRepoHref,
+      rightFaviconHref: null,
+      safeHref,
+      safeRepoHref,
+      isRepoOnly: false,
+    };
+  }
+
+  return {
+    left: { kind: 'none' },
+    rightRepoHref: null,
+    rightFaviconHref: null,
+    safeHref: null,
+    safeRepoHref: null,
+    isRepoOnly: false,
+  };
 }

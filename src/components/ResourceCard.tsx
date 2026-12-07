@@ -1,23 +1,17 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   Check,
-  Code2,
   Copy,
-  FileText,
-  Github,
-  Globe,
   Lock,
-  Palette,
   Pencil,
-  Sparkles,
   Trash2,
-  Type,
 } from 'lucide-react';
 import type { ResourceItem } from '../shared/constants.ts';
 import { getCategoryAccent } from '../shared/theme.ts';
 import { FONT_SOURCE_LABELS, loadFontPairing } from '../utils/fonts.ts';
 import { triggerHaptic } from '../utils/haptics.ts';
-import { getFaviconUrl, getHostname, getSafeHref } from '../utils/url.ts';
+import { getHostname, resolveResourceCornerSlots } from '../utils/url.ts';
+import { ResourceCornerBar } from './ResourceCornerIcons.tsx';
 
 interface ResourceCardProps {
   item: ResourceItem;
@@ -49,29 +43,21 @@ export function ResourceCard({
   onEdit,
   onDelete,
 }: ResourceCardProps) {
-  const [faviconFailed, setFaviconFailed] = useState(false);
   const [copiedContent, setCopiedContent] = useState(false);
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const safeHref = getSafeHref(item.url);
-  const safeRepoHref = getSafeHref(item.repoUrl);
-  const hostname = getHostname(safeHref ?? safeRepoHref);
+  const corners = resolveResourceCornerSlots(item);
+  const hostname = getHostname(corners.safeHref ?? corners.safeRepoHref);
   const categoryAccent = getCategoryAccent(item.category);
 
   const fontMeta = item.meta?.kind === 'font_pairing' ? item.meta : null;
   const paletteMeta = item.meta?.kind === 'palette' ? item.meta : null;
   const componentMeta = item.meta?.kind === 'component' ? item.meta : null;
 
-  const faviconUrl = safeHref ? getFaviconUrl(safeHref) : null;
-
   const copyContentTimerRef = useRef<number | null>(null);
   const copyHexTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    setFaviconFailed(false);
-  }, [item.url]);
 
   useEffect(() => {
     if (fontMeta) {
@@ -142,35 +128,10 @@ export function ResourceCard({
     }
   };
 
-  const renderLeadingIcon = () => {
-    if (fontMeta) {
-      return <Type className="w-3.5 h-3.5 text-ink-muted shrink-0 mt-1" aria-hidden="true" />;
-    }
-    if (paletteMeta) {
-      return <Palette className="w-3.5 h-3.5 text-ink-muted shrink-0 mt-1" aria-hidden="true" />;
-    }
-    if (componentMeta) {
-      return <Code2 className="w-3.5 h-3.5 text-ink-muted shrink-0 mt-1" aria-hidden="true" />;
-    }
-    if (item.itemType === 'prompt') {
-      return <Sparkles className="w-3.5 h-3.5 text-ink-muted shrink-0 mt-1" aria-hidden="true" />;
-    }
-    if (item.itemType === 'note') {
-      return <FileText className="w-3.5 h-3.5 text-ink-muted shrink-0 mt-1" aria-hidden="true" />;
-    }
-    if (item.itemType === 'repo') {
-      return <Github className="w-3.5 h-3.5 text-ink-muted shrink-0 mt-1" aria-hidden="true" />;
-    }
-    return null;
-  };
-
   const hasPreview =
     Boolean(fontMeta) ||
     Boolean(paletteMeta) ||
     Boolean(item.content && (item.itemType === 'prompt' || componentMeta || item.itemType === 'note'));
-
-  const titleRightPad =
-    safeRepoHref && safeHref ? 'pr-24' : safeRepoHref ? 'pr-18' : safeHref ? 'pr-9' : '';
 
   return (
     <article
@@ -180,6 +141,11 @@ export function ResourceCard({
           : 'border-hairline hover:border-hairline-strong'
       }`}
     >
+      {/* Unified Top-Left & Top-Right Corner Icons */}
+      <div className="relative z-10 pointer-events-none">
+        <ResourceCornerBar item={item} onTrackVisit={onTrackVisit} />
+      </div>
+
       {/* Full-card detail overlay trigger */}
       <button
         type="button"
@@ -187,90 +153,33 @@ export function ResourceCard({
         aria-label={`Open full details for ${item.title}`}
         className="text-left cursor-pointer rounded-[12px] focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2 before:content-[''] before:absolute before:inset-0 before:z-0"
       >
-        <div className="flex items-start justify-between gap-2 min-w-0">
-          <div className={`flex items-start gap-2 min-w-0 ${titleRightPad}`}>
-            {renderLeadingIcon()}
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h3 className="font-display text-[15px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink/35 truncate">
-                  {item.title}
-                </h3>
-                {!item.isPublic && (
-                  <Lock
-                    className="w-3 h-3 text-ink-muted shrink-0"
-                    aria-label="Private"
-                  />
-                )}
-              </div>
-              {hostname && !fontMeta && !paletteMeta && (
-                <p className="text-[11px] text-ink-muted truncate mt-0.5">
-                  {hostname}
-                </p>
-              )}
-            </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h3 className="font-display text-[15px] font-semibold text-ink leading-snug group-hover:underline underline-offset-4 decoration-ink/35 truncate">
+              {item.title}
+            </h3>
+            {!item.isPublic && (
+              <Lock
+                className="w-3 h-3 text-ink-muted shrink-0"
+                aria-label="Private"
+              />
+            )}
           </div>
+          {hostname && !fontMeta && !paletteMeta && (
+            <p className="text-[11px] text-ink-muted truncate mt-0.5">
+              {hostname}
+            </p>
+          )}
         </div>
 
         <p
           className={`mt-2 text-[13px] text-ink-secondary leading-relaxed ${
-            hasPreview ? 'line-clamp-2' : 'line-clamp-5'
+            hasPreview ? 'line-clamp-2' : 'line-clamp-4'
           }`}
         >
           {item.description}
         </p>
       </button>
-
-      {/* Independent External Website (Favicon) & GitHub Repo Buttons */}
-      {(safeHref || safeRepoHref) && (
-        <div className="absolute top-3 right-3 z-10 flex items-center gap-1">
-          {safeRepoHref && (
-            <a
-              href={safeRepoHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTrackVisit?.(item);
-              }}
-              aria-label={`Open GitHub repository for ${item.title}`}
-              title="Open GitHub repository"
-              className="motion-press pad-btn-xs inline-flex items-center gap-1 text-[11px] text-ink-secondary hover:text-ink hover:bg-raised/85 border border-transparent hover:border-hairline rounded-[8px]"
-            >
-              <Github className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">GitHub</span>
-            </a>
-          )}
-
-          {safeHref && (
-            <a
-              href={safeHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTrackVisit?.(item);
-              }}
-              aria-label={`Visit ${item.title} website`}
-              title={hostname ? `Visit ${hostname}` : safeHref}
-              className="motion-press w-7 h-7 inline-flex items-center justify-center text-ink-muted hover:text-ink bg-raised/55 hover:bg-raised border border-hairline/70 hover:border-hairline-strong rounded-[8px]"
-            >
-              {faviconUrl && !faviconFailed ? (
-                <img
-                  src={faviconUrl}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  onError={() => setFaviconFailed(true)}
-                  className="w-4 h-4 object-contain rounded-[2px] dark:bg-slate-200/95 dark:p-[2px] dark:rounded-[4px]"
-                />
-              ) : (
-                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-            </a>
-          )}
-        </div>
-      )}
 
       {/* Type-Specific Live Preview Block (8px radius = 22px card - 14px padding) */}
       {hasPreview && (

@@ -9,6 +9,7 @@ import {
 } from './constants.ts';
 import { normalizeUrlForCompare } from './tags.ts';
 import {
+  isGithubRepoUrl,
   sanitizeResourceMeta,
   validateResourcePayload,
   type ValidatedResourcePayload,
@@ -448,21 +449,7 @@ function parseOptionalDateCell(raw: string | undefined): Date | undefined {
   return parsed;
 }
 
-export function isGithubRepoUrl(rawUrl: string | null | undefined): boolean {
-  if (!rawUrl) return false;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return false;
-    }
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-    if (host !== 'github.com') return false;
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    return segments.length >= 2;
-  } catch {
-    return false;
-  }
-}
+export { isGithubRepoUrl };
 
 export function getResourceDuplicateKeys(item: {
   title?: string | null;

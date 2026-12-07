@@ -9,7 +9,7 @@ import {
   type ResourceMeta,
   type ResourcePricing,
 } from './constants.ts';
-import { normalizeTags } from './tags.ts';
+import { normalizeTags, normalizeUrlForCompare } from './tags.ts';
 
 export const RESOURCE_LIMITS = {
   titleMax: 160,
@@ -136,6 +136,25 @@ export function normalizeFontStylesheetUrl(
     return parsed.toString();
   } catch {
     return null;
+  }
+}
+
+/**
+ * Returns true when a valid HTTP(S) URL points directly to a GitHub repository (github.com/owner/repo).
+ */
+export function isGithubRepoUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host !== 'github.com') return false;
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    return segments.length >= 2;
+  } catch {
+    return false;
   }
 }
 
@@ -275,7 +294,7 @@ export function validateResourcePayload(
 
   const body = raw as Record<string, unknown>;
 
-  const itemType =
+  let itemType =
     typeof body.itemType === 'string' &&
     (ITEM_TYPES as readonly string[]).includes(body.itemType)
       ? (body.itemType as ResourceItemType)
@@ -334,6 +353,30 @@ export function validateResourcePayload(
   if (checkedRepoUrl.ok === false) return checkedRepoUrl;
   let repoUrl = checkedRepoUrl.value;
 
+  const meta = sanitizeResourceMeta(body.meta);
+
+  // Deduplicate identical url and repoUrl values before resolving canonical item types.
+  if (url && repoUrl && normalizeUrlForCompare(url) === normalizeUrlForCompare(repoUrl)) {
+    url = null;
+  }
+
+  // Promote standalone GitHub repositories submitted as standard "link" resources into "repo".
+  if (itemType === 'link' && !meta) {
+    if (url && isGithubRepoUrl(url) && !repoUrl) {
+      itemType = 'repo';
+      repoUrl = url;
+      url = null;
+    } else if (!url && repoUrl) {
+      itemType = 'repo';
+    }
+  }
+
+  // On rich non-link resources (notes/prompts/fonts/palettes/components), route standalone GitHub links to repoUrl.
+  if ((itemType === 'note' || itemType === 'prompt' || meta !== null) && url && !repoUrl && isGithubRepoUrl(url)) {
+    repoUrl = url;
+    url = null;
+  }
+
   // For standalone repositories, accept either repoUrl or url and normalize cleanly into repoUrl.
   if (itemType === 'repo') {
     if (!repoUrl && url) {
@@ -364,8 +407,6 @@ export function validateResourcePayload(
   if (itemType === 'prompt' && !content) {
     return { ok: false, error: 'Prompt text is required for prompt resources.' };
   }
-
-  const meta = sanitizeResourceMeta(body.meta);
 
   if (meta?.kind === 'component' && !content && !url && !repoUrl) {
     return {
